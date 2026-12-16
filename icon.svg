@@ -1,4 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
-  <rect width="128" height="128" rx="24" fill="#0f172a"/>
-  <text x="64" y="80" text-anchor="middle" font-family="monospace" font-size="52" font-weight="700" fill="#ffffff">LD</text>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+  <rect width="128" height="128" rx="26" fill="#0f172a"/>
+  <rect x="10" y="10" width="108" height="108" rx="18" fill="none" stroke="#1e293b" stroke-width="2"/>
+  <rect x="24" y="92" width="80" height="8" rx="4" fill="#10b981"/>
+  <text x="64" y="74" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="48" font-weight="800" fill="#f8fafc" letter-spacing="-2">LD</text>
 </svg>

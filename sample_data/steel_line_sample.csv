@@ -1,0 +1,7 @@
+station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason
+S1 Band Saw Cut,1.80,8,5,1,Blade Tooth Chip
+S2 Rough Turning,2.20,12,10,2,Insert Wear & Chip Nest
+S3 5-Axis Milling,2.85,24,15,4,Spindle Chatter & Heavy Fixture Setup
+S4 Heat Treat Load,1.90,5,5,1,Thermocouple Drift
+S5 Precision Grind,2.30,6,0,1,Wheel Dress Delay
+S6 CMM Inspect & Pack,1.95,0,0,0,None

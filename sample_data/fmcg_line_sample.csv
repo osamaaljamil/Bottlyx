@@ -1,0 +1,8 @@
+station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason
+S1 Bottle Unscrambler,0.08,6,5,8,Bottle Tip-Over Jam
+S2 Air Rinser,0.07,2,0,4,Nozzle Pressure Drop
+S3 Rotary Filler,0.11,16,20,38,Fill Valve Seal Leak & CIP Flavor Change
+S4 Torque Capper,0.09,8,5,18,Cap Chute Bridge Jam
+S5 Sleeve Labeler,0.09,5,5,10,Film Web Break
+S6 Date Coder & Vision,0.07,3,0,6,Inkjet Printhead Clean
+S7 Shrink Wrap & Pallet,0.08,0,0,0,None

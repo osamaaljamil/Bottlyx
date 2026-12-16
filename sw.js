@@ -1,4 +1,4 @@
-const CACHE_NAME = 'line-diagnostic-v8';
+const CACHE_NAME = 'line-diagnostic-v19';
 const ASSETS = [
   './',
   './index.html',
@@ -6,11 +6,18 @@ const ASSETS = [
   './styles.css',
   './js/calculations.js',
   './js/rules.js',
+  './js/datasets.js',
+  './js/ml_engine.js',
   './js/app.js',
   './vendor/chart.umd.min.js',
   './manifest.json',
   './icon.svg',
-  './sample_data/automotive_5station_sample.csv'
+  './sample_data/automotive_5station_sample.csv',
+  './sample_data/fmcg_line_sample.csv',
+  './sample_data/pharma_line_sample.csv',
+  './sample_data/rmg_line_sample.csv',
+  './sample_data/smt_line_sample.csv',
+  './sample_data/steel_line_sample.csv'
 ];
 
 self.addEventListener('install', (event) => {
@@ -27,11 +34,20 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Network-first with cache fallback so updates load immediately while remaining 100% offline-capable
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') {
     return;
   }
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then((cached) => cached || fetch(event.request))
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200 && response.type === 'basic') {
+          const clone = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request, { ignoreSearch: true }))
   );
 });

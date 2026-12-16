@@ -19,7 +19,7 @@
               <h1 class="brand-title">Line Diagnostic · Validation Suite</h1>
               <span class="status-pill">Offline Pure-JS Tests</span>
             </div>
-            <p class="brand-subtitle">OEE · Six Big Losses · Bottleneck · Kanban · Little's Law · CSV Downtime Pareto · RPW · TOC</p>
+            <p class="brand-subtitle">OEE · Six Big Losses · Bottleneck · Kanban · Little's Law · CSV Downtime Pareto · RPW · TOC · SMED · VSM</p>
           </div>
         </div>
         <div class="flex items-center gap-2">
@@ -50,6 +50,8 @@
 
   <script src="./js/calculations.js"></script>
   <script src="./js/rules.js"></script>
+  <script src="./js/datasets.js"></script>
+  <script src="./js/ml_engine.js"></script>
   <script>
     (function () {
       'use strict';
@@ -701,6 +703,302 @@
             expected: 'Before=75m, External=4/10 (40%), After Conv=19m, After Imprv=9m, Saved=66m (88.0%), 1,100 h/yr, EPQ cut=65.4%',
             actual: `Before=${res.totalBeforeMin}m, External=${res.externalCount}/${res.totalTasks} (${res.externalPct.toFixed(1)}%), After Conv=${res.afterConversionMin}m, After Imprv=${res.afterImprovementsMin}m, Saved=${res.minutesSaved}m (${res.percentSaved.toFixed(1)}%), ${res.hoursRecoveredPerYear.toFixed(1)} h/yr, EPQ cut=${res.epqReductionPct.toFixed(1)}%`,
             trace: `Baseline int=${baseline.afterConversionMin}m | Saved=(75-9)/75=88.0% | Hours=(66*4*250)/60=1100.0 | EPQ=1-sqrt(9/75)=${res.epqReductionPct.toFixed(3)}%`
+          });
+        })();
+
+        // 18. Value Stream Math (VSM) Benchmark (Step 8)
+        (function () {
+          const res = Calc.computeVSM({
+            dailyDemand: 400,
+            availableSecPerDay: 28800,
+            unitCost: 350,
+            stages: [
+              { name: 'Cutting', vaCycleSec: 20, wipUnits: 800 },
+              { name: 'Welding', vaCycleSec: 40, wipUnits: 2000 },
+              { name: 'Machining', vaCycleSec: 35, wipUnits: 400 },
+              { name: 'Painting', vaCycleSec: 30, wipUnits: 400 },
+              { name: 'Assembly', vaCycleSec: 45, wipUnits: 400 }
+            ],
+            fifoStageIndex: 1,
+            fifoHours: 4
+          });
+          const days = res.stages.map(function (s) { return s.daysOfSupply; });
+          const fut = res.futureState;
+          const daysMatch =
+            days.length === 5 &&
+            Math.abs(days[0] - 2.0) < 1e-6 &&
+            Math.abs(days[1] - 5.0) < 1e-6 &&
+            Math.abs(days[2] - 1.0) < 1e-6 &&
+            Math.abs(days[3] - 1.0) < 1e-6 &&
+            Math.abs(days[4] - 1.0) < 1e-6;
+
+          const pass =
+            res.valid === true &&
+            daysMatch &&
+            Math.abs(res.totalInventoryDays - 10.0) < 1e-6 &&
+            Math.abs(res.currentLeadTimeSec - 288170) < 1e-6 &&
+            Math.abs(res.currentPcePct - 0.0590) < 0.0002 &&
+            Math.abs(fut.laneUnits - 200) < 1e-6 &&
+            Math.abs(fut.unitsFreed - 1800) < 1e-6 &&
+            Math.abs(fut.cashFreed - 630000) < 1e-6 &&
+            Math.abs(fut.futureLeadTimeSec - 158570) < 1e-6 &&
+            Math.abs(fut.futurePcePct - 0.1072) < 0.0002;
+
+          cases.push({
+            id: 'vsm-benchmark',
+            title: 'Value Stream Math Benchmark (5 Stages, 400/day, 28,800s, Welding -> 4h FIFO)',
+            pass: pass,
+            expected: 'Days=[2.0,5.0,1.0,1.0,1.0] (10.0d), LT=288,170s, PCE=0.0590% | Future: Lane=200u, Freed=1,800u ($630,000), LT=158,570s, PCE=0.1072%',
+            actual: `Days=[${days.map(function (d) { return d.toFixed(1); }).join(',')}] (${res.totalInventoryDays.toFixed(1)}d), LT=${res.currentLeadTimeSec.toLocaleString()}s, PCE=${res.currentPcePct.toFixed(4)}% | Future: Lane=${fut.laneUnits}u, Freed=${fut.unitsFreed.toLocaleString()}u ($${fut.cashFreed.toLocaleString()}), LT=${fut.futureLeadTimeSec.toLocaleString()}s, PCE=${fut.futurePcePct.toFixed(4)}%`,
+            trace: `VA=${res.totalVaSec}s | Current LT=10.0*28800+170=${res.currentLeadTimeSec}s | Future LT=${fut.futureTotalInventoryDays}*28800+170=${fut.futureLeadTimeSec}s`
+          });
+        })();
+
+        // 19. FMEA Risk Matrix Benchmark
+        (function () {
+          const res = Calc.computeFMEA([
+            { station: 'S2 CNC', mode: 'Spindle Breakage', severity: 9, occurrence: 6, detection: 5 },
+            { station: 'S1 Press', mode: 'Die Jam', severity: 8, occurrence: 5, detection: 4 },
+            { station: 'S5 Pack', mode: 'Label Skew', severity: 3, occurrence: 4, detection: 3 }
+          ]);
+          const pass =
+            res.ranked[0].rpn === 270 && res.ranked[0].priority === 'HIGH' &&
+            res.ranked[1].rpn === 160 && res.ranked[1].priority === 'MEDIUM' &&
+            res.ranked[2].rpn === 36 && res.ranked[2].priority === 'LOW' &&
+            res.highCount === 1;
+          cases.push({
+            id: 'fmea-benchmark',
+            title: 'FMEA Risk Control Benchmark (RPN & Action Priority)',
+            pass: pass,
+            expected: 'Ranked RPNs 270 (HIGH), 160 (MEDIUM), 36 (LOW); highCount=1',
+            actual: `Ranked: ${res.ranked.map(function (r) { return r.rpn + '(' + r.priority + ')'; }).join(', ')}`,
+            trace: 'RPN = S * O * D'
+          });
+        })();
+
+        // 20. SPC Process Capability (Cp / Cpk) Benchmark
+        (function () {
+          const res = Calc.computeSPC({
+            lsl: 9.90, usl: 10.10,
+            values: [10.00, 10.02, 9.99, 10.01, 10.00, 10.03, 9.98, 10.01, 10.02, 9.99]
+          });
+          const pass =
+            res.valid &&
+            Math.abs(res.mean - 10.005) < 1e-4 &&
+            Math.abs(res.cp - 1.471) < 0.02 &&
+            Math.abs(res.cpk - 1.397) < 0.02 &&
+            res.outOfControl.length === 0 &&
+            res.verdict === 'Capable';
+          cases.push({
+            id: 'spc-capability-benchmark',
+            title: 'SPC Individuals Chart & Capability Benchmark (LSL=9.90, USL=10.10)',
+            pass: pass,
+            expected: 'Mean=10.005, Cp≈1.47, Cpk≈1.40, OOC=0, Verdict=Capable',
+            actual: `Mean=${res.mean.toFixed(4)}, Cp=${res.cp.toFixed(2)}, Cpk=${res.cpk.toFixed(2)}, OOC=${res.outOfControl.length}, Verdict=${res.verdict}`,
+            trace: `MRbar=${res.mrBar.toFixed(4)} | sigmaWithin=${res.sigmaWithin.toFixed(4)} | UCL=${res.ucl.toFixed(4)} | LCL=${res.lcl.toFixed(4)}`
+          });
+        })();
+
+        // 21. Holt Forecast & Statistical Safety Stock Benchmark
+        (function () {
+          const fc = Calc.computeForecast({ demands: [380, 395, 410, 405, 425, 440, 435, 455], alpha: 0.3, beta: 0.2, horizon: 3 });
+          const ss = Calc.computeSafetyStock({ avgDemand: 400, stdDemand: 30, avgLeadTime: 4, stdLeadTime: 0.5, serviceLevelPct: 95 });
+          const pass =
+            fc.valid && fc.future.length === 3 && fc.future[0] > 450 && fc.mapePct < 5 &&
+            ss.valid && ss.safetyStock === 344 && ss.rop === 1944;
+          cases.push({
+            id: 'forecast-safety-stock-benchmark',
+            title: 'Holt Trend Forecast & Statistical Safety Stock Benchmark (95% CSL)',
+            pass: pass,
+            expected: 'Holt next forecast > 450, MAPE < 5% | Safety Stock = 344 u, ROP = 1,944 u',
+            actual: `Next=${fc.future[0].toFixed(1)}, MAPE=${fc.mapePct.toFixed(2)}% | SS=${ss.safetyStock} u, ROP=${ss.rop} u`,
+            trace: `Combined std=${ss.combinedStd.toFixed(2)} | z=${ss.z} -> raw SS=${ss.safetyStockRaw.toFixed(2)}`
+          });
+        })();
+
+        // 22. Financial Damage Control & 3-Scenario Stress Test Benchmark
+        (function () {
+          const res = Calc.computeDamageControl({
+            oeeInput: { shiftMin: 480, plannedStopMin: 30, breakdownMin: 45, changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14 },
+            bnAvailableSec: 27000, shiftDemand: 600,
+            bnStations: [{ name: 'S1', cycleSec: 38 }, { name: 'S2', cycleSec: 42 }, { name: 'S3', cycleSec: 52 }, { name: 'S4', cycleSec: 40 }, { name: 'S5', cycleSec: 36 }],
+            marginPerUnit: 60, scrapCostPerUnit: 40, overheadPerHour: 250, shiftsPerYear: 500
+          });
+          // Base: downtime=70m -> burn=291.67, lostMargin=(70/1.2)*60=3500, scrap=14*100=1400 -> total=5191.67
+          const pass =
+            res.valid &&
+            Math.abs(res.base.totalShiftLoss - 5191.6667) < 0.5 &&
+            res.stress.totalShiftLoss > res.base.totalShiftLoss &&
+            res.worst.totalShiftLoss > res.stress.totalShiftLoss;
+          cases.push({
+            id: 'damage-control-stress-benchmark',
+            title: 'Financial Damage Control & Stress Test Benchmark (COPQ + Downtime Bleed)',
+            pass: pass,
+            expected: 'Base=$5,191.67/shift < Stress < Worst-Case',
+            actual: `Base=$${res.base.totalShiftLoss.toFixed(2)}, Stress=$${res.stress.totalShiftLoss.toFixed(2)}, Worst=$${res.worst.totalShiftLoss.toFixed(2)}`,
+            trace: `Base breakdown: Burn=$${res.base.downtimeBurn.toFixed(2)} + LostMargin=$${res.base.lostMarginFromDowntime.toFixed(2)} + COPQ=$${res.base.copqScrap.toFixed(2)}`
+          });
+        })();
+
+        // 23. Skill 04: Bullwhip & Risk Pooling Benchmark
+        (function () {
+          const res = Calc.computeBullwhipAndPooling({ demandStd: 50, orderStd: 100, warehousesBefore: 4, warehousesAfter: 1, baseSafetyStock: 2000 });
+          const pass = Math.abs(res.bullwhipRatio - 4.0) < 1e-6 && Math.abs(res.reductionPct - 50.0) < 1e-6 && Math.abs(res.pooledSafetyStock - 1000) < 1e-6;
+          cases.push({ id: 'skill04-bullwhip-pooling', title: 'Skill 04: Bullwhip (4.0x) & 4->1 Risk Pooling (50% cut)', pass: pass, expected: 'Ratio=4.0, Pooled=1000 (-50%)', actual: `Ratio=${res.bullwhipRatio}, Pooled=${res.pooledSafetyStock}`, trace: 'Square Root Law: sqrt(1/4)=0.5' });
+        })();
+
+        // 24. Skill 05: PMTS / SAM Benchmark
+        (function () {
+          const res = Calc.computeSAM({ totalTmu: 1200, pfdPct: 15, shiftHours: 8, lineEffPct: 85 });
+          const pass = Math.abs(res.basicMin - 0.72) < 1e-6 && Math.abs(res.sam - 0.828) < 1e-6 && Math.abs(res.shiftTargetAtEff - 492.75) < 0.1;
+          cases.push({ id: 'skill05-sam-pmts', title: 'Skill 05: GSD/TMU -> SAM (1,200 TMU, 15% PF&D, 85% Eff)', pass: pass, expected: 'Basic=0.72m, SAM=0.828m, 8h@85%=492.8u', actual: `Basic=${res.basicMin.toFixed(3)}m, SAM=${res.sam.toFixed(3)}m, Target=${res.shiftTargetAtEff.toFixed(1)}u`, trace: '1200*0.036/60=0.72m' });
+        })();
+
+        // 25. Skill 11: Gage R&R Benchmark
+        (function () {
+          const res = Calc.computeGageRR({ ev: 0.006, av: 0.004, pv: 0.095 });
+          const pass = res.pctGrr < 10 && res.ndc >= 5 && res.verdict === 'Acceptable';
+          cases.push({ id: 'skill11-gage-rr', title: 'Skill 11: Gage R&R (%GRR < 10%, ndc >= 5)', pass: pass, expected: '%GRR<10%, ndc>=5, Acceptable', actual: `%GRR=${res.pctGrr.toFixed(2)}%, ndc=${res.ndc}, ${res.verdict}`, trace: `GRR=${res.grr.toFixed(5)} / TV=${res.tv.toFixed(5)}` });
+        })();
+
+        // 26. Skill 12: 2^3 Factorial DOE Benchmark
+        (function () {
+          const res = Calc.computeDOE2x3([60, 72, 64, 78, 66, 80, 70, 86]);
+          const pass = res.valid && res.effA > 10 && res.bestRunIndex === 8 && res.bestYield === 86;
+          cases.push({ id: 'skill12-doe-2x3', title: 'Skill 12: 2^3 Factorial DOE Main Effects & Optimum', pass: pass, expected: 'EffA>10, Best=Run 8 (+,+,+) Yield=86', actual: `EffA=${res.effA}, Best=Run ${res.bestRunIndex} (${res.bestYield})`, trace: `EffB=${res.effB}, EffC=${res.effC}` });
+        })();
+
+        // 27. Skill 18: CapEx 5-Year DCF Benchmark
+        (function () {
+          const res = Calc.computeCapexDCF({ capex: 3000000, annualCashFlow: 900000, years: 5, discountRatePct: 12 });
+          const pass = Math.abs(res.npv - 244298.58) < 5 && Math.abs(res.irrPct - 15.24) < 0.1 && res.approved === true;
+          cases.push({ id: 'skill18-capex-dcf', title: 'Skill 18: CapEx 5-Year DCF (12% Hurdle -> NPV, IRR)', pass: pass, expected: 'NPV≈244,299, IRR≈15.24%, Approved', actual: `NPV=${res.npv.toFixed(0)}, IRR=${res.irrPct.toFixed(2)}%`, trace: `Payback=${res.simplePaybackYears.toFixed(2)} yrs` });
+        })();
+
+        // 28. Skill 20: Facility Layout Rectilinear Score
+        (function () {
+          const res = Calc.computeLayoutScore([{ from: 'A', to: 'B', freq: 100, costPerUnitDist: 1, x1: 0, y1: 0, x2: 10, y2: 5 }]);
+          const pass = res.totalScore === 1500;
+          cases.push({ id: 'skill20-layout-slp', title: 'Skill 20: Rectilinear Material Handling Score', pass: pass, expected: 'TD = 100 * 1 * (10+5) = 1500', actual: `TD=${res.totalScore}`, trace: 'Rectilinear dist = |dx|+|dy|' });
+        })();
+
+        // 29. Skill 25: Johnson's Rule & SPT Scheduling
+        (function () {
+          const jr = Calc.computeJohnsonsRule([{ id: 'J1', m1: 3, m2: 6 }, { id: 'J2', m1: 5, m2: 2 }, { id: 'J3', m1: 1, m2: 4 }, { id: 'J4', m1: 6, m2: 7 }]);
+          const sc = Calc.computeScheduling([{ id: 'J1', proc: 4, due: 10 }, { id: 'J2', proc: 2, due: 6 }, { id: 'J3', proc: 6, due: 12 }]);
+          const pass = jr.sequence[0] === 'J3' && jr.sequence[jr.sequence.length - 1] === 'J2' && jr.makespan === 20 && sc.spt.meanFlowTime <= sc.edd.meanFlowTime;
+          cases.push({ id: 'skill25-scheduling-johnson', title: "Skill 25: Johnson's Rule 2-Machine Makespan & SPT", pass: pass, expected: 'Seq starts J3 ends J2, Makespan=20', actual: `Seq=${jr.sequence.join('->')}, Makespan=${jr.makespan}, M2 Idle=${jr.m2IdleTime}`, trace: `SPT MeanFlow=${sc.spt.meanFlowTime.toFixed(2)}` });
+        })();
+
+        // 30. Skill 26: ISO 2859-1 AQL Benchmark (PDF Page 12)
+        (function () {
+          const res = Calc.computeAQLPlan({ lotSize: 4500, aqlMajor: 1.5, aqlMinor: 4.0 });
+          const pass = res.codeLetter === 'L' && res.sampleSize === 200 && res.major.ac === 7 && res.major.re === 8 && res.minor.ac === 14 && res.minor.re === 15;
+          cases.push({ id: 'skill26-aql-iso2859', title: 'Skill 26: ISO 2859-1 AQL (Lot 4,500, Level II, 1.5%/4.0%)', pass: pass, expected: 'Code L, n=200, Major Ac=7/Re=8, Minor Ac=14/Re=15', actual: `Code ${res.codeLetter}, n=${res.sampleSize}, Maj ${res.major.ac}/${res.major.re}, Min ${res.minor.ac}/${res.minor.re}`, trace: 'ISO 2859-1 Table 1 & 2-A' });
+        })();
+
+        // 31. Skill 29: Standard Costing & Make-or-Buy (PDF Page 14)
+        (function () {
+          const res = Calc.computeCostVarianceAndMakeBuy({ units: 1000, stdQtyPerUnit: 2.5, stdPrice: 220, actualQty: 2680, actualPrice: 212, buyPrice: 450, inHouseFixed: 1200000, inHouseVar: 290 });
+          const pass = Math.abs(res.mpv - (-21440)) < 1e-6 && Math.abs(res.muv - 39600) < 1e-6 && Math.abs(res.breakEvenQty - 7500) < 1e-6;
+          cases.push({ id: 'skill29-costing-makebuy', title: 'Skill 29: MPV/MUV Variance & Make-or-Buy Break-Even', pass: pass, expected: 'MPV=-21,440 (Fav), MUV=+39,600 (Unfav), Q*=7,500', actual: `MPV=${res.mpv}, MUV=${res.muv}, Q*=${res.breakEvenQty}`, trace: '1,200,000 / (450 - 290) = 7,500' });
+        })();
+
+        // 32. Skill 30: NIOSH Lifting Equation (PDF Page 14)
+        (function () {
+          const res = Calc.computeNIOSH({ loadKg: 18, V: 75, H: 40, D: 25, A: 45, FM: 0.75, CM: 1.0 });
+          const pass = Math.abs(res.HM - 0.625) < 1e-6 && Math.abs(res.RWL - 9.22875) < 0.01 && Math.abs(res.LI - 1.95) < 0.02 && res.risk === 'Elevated Risk' && res.lowestMultiplier.name.indexOf('HM') === 0;
+          cases.push({ id: 'skill30-niosh-ergonomics', title: 'Skill 30: NIOSH Lifting Equation (18 kg, V=75, H=40, A=45°, 6/min)', pass: pass, expected: 'HM=0.625 (lowest), RWL=9.23 kg, LI=1.95 (Elevated Risk)', actual: `HM=${res.HM}, RWL=${res.RWL.toFixed(2)} kg, LI=${res.LI.toFixed(2)} (${res.risk}), Lowest=${res.lowestMultiplier.name}`, trace: '23 * 0.625 * 1.0 * 1.0 * 0.856 * 0.75 * 1.0' });
+        })();
+
+        // 33. Bottleneck Balanced Tie & Within-Takt Pacing Check
+        (function () {
+          const balanced = Calc.computeBottleneck({
+            availableTimeSec: 27000,
+            demand: 600,
+            stations: [
+              { name: 'Station 1', cycleSec: 36 },
+              { name: 'Station 2', cycleSec: 36 },
+              { name: 'Station 3', cycleSec: 36 },
+              { name: 'Station 4', cycleSec: 36 },
+              { name: 'Station 5', cycleSec: 36 }
+            ]
+          });
+          const pacing = Calc.computeBottleneck({
+            availableTimeSec: 27000,
+            demand: 600,
+            stations: [
+              { name: 'Station 1', cycleSec: 32 },
+              { name: 'Station 2', cycleSec: 40 },
+              { name: 'Station 3', cycleSec: 35 }
+            ]
+          });
+          const pass =
+            balanced.isAllTied === true &&
+            balanced.isOverTakt === false &&
+            balanced.stations.every(function (s) { return s.status === 'BALANCED' && s.isBottleneck === false; }) &&
+            pacing.isOverTakt === false &&
+            pacing.stations[1].status === 'PACING';
+          cases.push({
+            id: 'bottleneck-tie-and-pacing',
+            title: 'Bottleneck Tie & Within-Takt Pacing Status (No False Red Bottleneck)',
+            pass: pass,
+            expected: '5-way 36s tie (<45s Takt) -> BALANCED (no red bottleneck); 40s max (<45s Takt) -> PACING',
+            actual: `Balanced=[${balanced.stations.map(function (s) { return s.status; }).join(',')}], Pacing[1]=${pacing.stations[1].status}`,
+            trace: `Takt=${balanced.taktSec}s | Balanced isAllTied=${balanced.isAllTied}, isOverTakt=${balanced.isOverTakt}`
+          });
+        })();
+
+        // 34. All 6 Full-Factory Datasets Integrity & SPC Normal-Tail PPM Check
+        (function () {
+          const dsMap = window.LineDiagDatasets || {};
+          const keys = Object.keys(dsMap);
+          const allValid = keys.length === 6 && keys.every(function (k) {
+            const d = dsMap[k];
+            const parsed = Calc.parseStationCsv(d.csv);
+            const oee = Calc.computeOEE(d.oee);
+            const bn = Calc.computeBottleneck({ availableTimeSec: d.bnAvailableSec, demand: d.shiftDemand, stations: parsed.stations });
+            const vsm = Calc.computeVSM(d.vsm);
+            const spc = Calc.computeSPC({ lsl: d.spc.lsl, usl: d.spc.usl, values: d.spc.valuesText });
+            return !parsed.error && oee.OEE > 0 && bn.valid && vsm.valid && spc.valid && Number.isFinite(spc.ppmDefects);
+          });
+          // Check Steel Skill 10 shifted-mean scenario flags high PPM (>5,000 PPM)
+          const steelSpc = Calc.computeSPC({ lsl: 24.95, usl: 25.05, values: dsMap.steel.spc.valuesText });
+          const pass = allValid && steelSpc.cpk < 1.0 && steelSpc.ppmDefects > 5000;
+          cases.push({
+            id: 'factory-datasets-and-ppm',
+            title: '6 Full-Factory Datasets Integrity & SPC Normal-Tail PPM Check',
+            pass: pass,
+            expected: '6/6 scenarios pass OEE/BN/VSM/SPC; Steel shifted shaft has Cpk<1.0 & PPM>5,000',
+            actual: `${keys.length} datasets valid=${allValid} | Steel Cpk=${steelSpc.cpk.toFixed(2)}, PPM=${Math.round(steelSpc.ppmDefects).toLocaleString()}`,
+            trace: `Scenarios: ${keys.join(', ')}`
+          });
+        })();
+
+        // 35. Offline ML Engine: Logistic Risk, Nelson Rules, OLS Trend & Pattern Matching
+        (function () {
+          const ds = window.LineDiagDatasets.steel;
+          const parsed = Calc.parseStationCsv(ds.csv);
+          const oee = Calc.computeOEE(ds.oee);
+          const bn = Calc.computeBottleneck({ availableTimeSec: ds.bnAvailableSec, demand: ds.shiftDemand, stations: parsed.stations });
+          const vsm = Calc.computeVSM(ds.vsm);
+          const spc = Calc.computeSPC({ lsl: ds.spc.lsl, usl: ds.spc.usl, values: ds.spc.valuesText });
+          const fmea = Calc.computeFMEA(ds.fmea);
+          const fc = Calc.computeForecast({ demands: ds.forecast.demandsText, alpha: 0.3, beta: 0.2, horizon: 3 });
+          const ml = window.LineDiagML.runMLDiagnostics({ csvStations: parsed.stations, oeeRes: oee, bnRes: bn, vsmRes: vsm, spcRes: spc, fmeaRes: fmea, fcRes: fc });
+          const pass =
+            ml.stationRisks[0].station === 'S3 5-Axis Milling' &&
+            ml.stationRisks[0].riskScore >= 70 &&
+            ml.spcAlerts.length >= 1 &&
+            ml.demandRegression.r2 > 0.85 &&
+            ml.primaryPattern.confidencePct >= 75;
+          cases.push({
+            id: 'ml-diagnostics-engine',
+            title: 'Offline ML Diagnostics (Logistic Risk, Nelson SPC Rules, OLS R², Pattern Match)',
+            pass: pass,
+            expected: 'Top Risk=S3 5-Axis Milling (>=70), SPC Alerts>=1, OLS R²>0.85, Pattern Match>=75%',
+            actual: `Top=${ml.stationRisks[0].station} (${ml.stationRisks[0].riskScore}), Alerts=${ml.spcAlerts.length}, R²=${ml.demandRegression.r2.toFixed(2)}, Match=${ml.primaryPattern.name} (${ml.primaryPattern.confidencePct}%)`,
+            trace: `Driver: ${ml.stationRisks[0].topDriver.name} (${ml.stationRisks[0].topDriver.pct}%)`
           });
         })();
 

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Line Diagnostic — Industrial Engineering v1</title>
+  <title>Line Diagnostic — Industrial Operations &amp; Reliability Platform</title>
   <link rel="stylesheet" href="./styles.css" />
   <link rel="manifest" href="./manifest.json" />
   <meta name="theme-color" content="#0f172a" />
@@ -13,75 +13,114 @@
   <!-- Toast notification -->
   <div id="toast" class="no-print toast hidden"></div>
 
-  <!-- Top Header -->
-  <header class="no-print site-header">
-    <div class="container header-inner">
-      <div class="flex flex-wrap items-center justify-between gap-3">
+  <div class="app-shell">
+    <div id="sidebar-backdrop" class="sidebar-backdrop hidden no-print"></div>
+
+    <!-- Grouped Left Sidebar -->
+    <aside id="app-sidebar" class="sidebar no-print" aria-label="Module navigation">
+      <div class="sidebar-header">
         <div class="flex items-center gap-3">
           <div class="brand-mark">LD</div>
           <div>
             <div class="flex items-center gap-2">
               <h1 class="brand-title">Line Diagnostic</h1>
-              <span class="status-pill">v1.0 · Textbook-Verified</span>
+              <span class="status-pill">Enterprise</span>
             </div>
-            <p class="brand-subtitle">Shop-Floor Triage · OEE · Bottleneck · RPW · TOC Mix · Kanban · Little's Law · SMED</p>
+            <p class="brand-subtitle">Manufacturing Intelligence</p>
           </div>
-        </div>
-        <div class="flex items-center gap-2">
-          <a href="./tests.html" class="btn btn-secondary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 11 12 14 22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
-            <span>Test Suite</span>
-          </a>
-          <button id="btn-print-report" type="button" class="btn btn-secondary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 6 2 18 2 18 9"/><path d="M6 18H4a2 2 0 0 1-2-2v-5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v5a2 2 0 0 1-2 2h-2"/><rect x="6" y="14" width="12" height="8"/></svg>
-            <span>1-Page PDF</span>
-          </button>
-          <button id="btn-reset-sample" type="button" class="btn btn-primary">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>
-            <span>Sample Data</span>
-          </button>
         </div>
       </div>
 
-      <!-- Navigation Bar -->
-      <nav class="nav-bar" aria-label="Main navigation">
-        <button type="button" data-tab="triage" class="tab-btn active">1. Triage &amp; Diagnosis</button>
-        <button type="button" data-tab="oee" class="tab-btn">2. OEE Loss Tree</button>
-        <button type="button" data-tab="bottleneck" class="tab-btn">3. Bottleneck</button>
-        <button type="button" data-tab="balancing" class="tab-btn">4. Line Balancing (RPW)</button>
-        <button type="button" data-tab="toc" class="tab-btn">5. TOC Mix</button>
-        <button type="button" data-tab="kanban" class="tab-btn">6. Kanban Sizing</button>
-        <button type="button" data-tab="littles-law" class="tab-btn">7. Little's Law</button>
-        <button type="button" data-tab="smed" class="tab-btn">8. SMED Changeover</button>
+      <nav class="sidebar-nav">
+        <div class="nav-group-label">Diagnose</div>
+        <button type="button" data-tab="triage" class="tab-btn active"><span>Triage &amp; Diagnosis</span><span class="tab-kbd">1</span></button>
+        <button type="button" data-tab="oee" class="tab-btn"><span>OEE Loss Tree</span><span class="tab-kbd">2</span></button>
+        <button type="button" data-tab="bottleneck" class="tab-btn"><span>Bottleneck Finder</span><span class="tab-kbd">3</span></button>
+
+        <div class="nav-group-label">Optimize</div>
+        <button type="button" data-tab="balancing" class="tab-btn"><span>Line Balancing (RPW)</span><span class="tab-kbd">4</span></button>
+        <button type="button" data-tab="toc" class="tab-btn"><span>TOC Product Mix</span><span class="tab-kbd">5</span></button>
+        <button type="button" data-tab="smed" class="tab-btn"><span>SMED Changeover</span><span class="tab-kbd">6</span></button>
+        <button type="button" data-tab="vsm" class="tab-btn"><span>Value Stream Math</span><span class="tab-kbd">7</span></button>
+
+        <div class="nav-group-label">Pull &amp; Flow</div>
+        <button type="button" data-tab="kanban" class="tab-btn"><span>Kanban Sizing</span><span class="tab-kbd">8</span></button>
+        <button type="button" data-tab="littles-law" class="tab-btn"><span>Little's Law</span><span class="tab-kbd">9</span></button>
+
+        <div class="nav-group-label">Enterprise Control</div>
+        <button type="button" data-tab="risk" class="tab-btn"><span>Risk Control (FMEA/SPC)</span><span class="tab-kbd">R</span></button>
+        <button type="button" data-tab="forecast" class="tab-btn"><span>Forecast &amp; Safety Stock</span><span class="tab-kbd">F</span></button>
+        <button type="button" data-tab="damage" class="tab-btn"><span>Damage &amp; Stress Test</span><span class="tab-kbd">$</span></button>
+        <button type="button" data-tab="ml" class="tab-btn"><span>ML Pattern &amp; Anomalies</span><span class="tab-kbd">M</span></button>
+
+        <div class="nav-group-label">Operations Suite</div>
+        <button type="button" data-tab="workstudy" class="tab-btn"><span>Scheduling, SAM &amp; NIOSH</span><span class="tab-kbd">W</span></button>
+        <button type="button" data-tab="quality-adv" class="tab-btn"><span>AQL, Gage R&amp;R &amp; 8D</span><span class="tab-kbd">Q</span></button>
+        <button type="button" data-tab="finance-sc" class="tab-btn"><span>DCF, Costing &amp; ABC-XYZ</span><span class="tab-kbd">C</span></button>
+
+        <div class="nav-group-label">System</div>
         <button type="button" data-tab="validation" class="tab-btn">
-          9. Validation <span id="nav-val-badge" class="nav-val-badge pass">3/3</span>
+          <span>Validation Suite</span>
+          <span id="nav-val-badge" class="nav-val-badge pass">5/5</span>
         </button>
-        <button type="button" data-tab="data" class="tab-btn">10. Data &amp; CSV</button>
+        <button type="button" data-tab="data" class="tab-btn"><span>Data &amp; CSV</span><span class="tab-kbd">CSV</span></button>
       </nav>
-    </div>
-  </header>
+
+      <div class="sidebar-footer">
+        <div>Keys <code class="code-chip">1–9</code> switch modules · <code class="code-chip">D</code> theme</div>
+      </div>
+    </aside>
+
+    <!-- Main Content Shell -->
+    <div class="content-shell">
+      <header class="no-print site-header">
+        <div class="header-inner">
+          <div class="flex items-center gap-2">
+            <button id="btn-mobile-menu" type="button" class="btn btn-secondary btn-sm mobile-menu-btn" aria-label="Toggle menu">☰</button>
+            <span id="active-module-title" class="topbar-title">Triage &amp; Diagnosis</span>
+            <span id="save-status-pill" class="save-pill">Sample Data</span>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select id="global-preset-select" class="input-sm" aria-label="Switch full factory scenario">
+              <option value="">Switch Factory Dataset…</option>
+              <option value="automotive">Automotive Parts (5 Stn)</option>
+              <option value="rmg">RMG Garment Sewing (8 Stn)</option>
+              <option value="pharma">Pharma Blister Pack (7 Stn)</option>
+              <option value="smt">Electronics SMT PCB (6 Stn)</option>
+              <option value="fmcg">Food &amp; Beverage Bottling (7 Stn)</option>
+              <option value="steel">Heavy Steel &amp; CNC Cell (6 Stn)</option>
+            </select>
+            <button id="btn-theme-toggle" type="button" class="btn btn-secondary btn-sm" title="Toggle Dark/Light Theme (D)">
+              <span id="theme-toggle-label">Dark Mode</span>
+            </button>
+            <a href="./tests.html" class="btn btn-secondary btn-sm">Test Suite</a>
+            <button id="btn-print-report" type="button" class="btn btn-secondary btn-sm">1-Page PDF</button>
+            <button id="btn-reset-sample" type="button" class="btn btn-primary btn-sm">Reset Sample</button>
+          </div>
+        </div>
+      </header>
 
   <!-- Main Workspace -->
   <main class="container main-workspace">
 
     <!-- Persistent Live KPI Strip -->
     <section class="mb-5 grid grid-cols-2 sm-grid-cols-4 gap-3">
-      <div class="card-compact">
+      <div class="card-compact kpi-strip-card rail-blue">
         <div class="kpi-label">Line OEE</div>
         <div id="kpi-oee" class="kpi-value tabular-nums">—</div>
         <div id="kpi-oee-sub" class="kpi-sub">A × P × Q</div>
       </div>
-      <div class="card-compact">
+      <div class="card-compact kpi-strip-card rail-rose">
         <div class="kpi-label">Constraint Station</div>
         <div id="kpi-bn" class="kpi-value-sm truncate text-rose-700" style="font-family: var(--font-sans);">—</div>
         <div id="kpi-bn-sub" class="kpi-sub font-mono tabular-nums">—</div>
       </div>
-      <div class="card-compact">
+      <div class="card-compact kpi-strip-card rail-amber">
         <div class="kpi-label">RPW Line Efficiency</div>
         <div id="kpi-eff" class="kpi-value tabular-nums">—</div>
         <div id="kpi-eff-sub" class="kpi-sub">Balance Delay</div>
       </div>
-      <div class="card-compact">
+      <div class="card-compact kpi-strip-card rail-emerald">
         <div class="kpi-label">TOC Margin Trap Saved</div>
         <div id="kpi-toc" class="kpi-value tabular-nums text-emerald-700">—</div>
         <div id="kpi-toc-sub" class="kpi-sub">vs. unit-margin mix</div>
@@ -90,6 +129,26 @@
 
     <!-- TAB 1: SYMPTOM TRIAGE & DIAGNOSIS -->
     <section id="tab-triage" class="tab-panel space-y-5">
+      <!-- Plain-English Line Health Hero Visual -->
+      <div class="hero-dashboard">
+        <div class="hero-headline-bar">
+          <div class="flex items-center gap-2">
+            <span id="hero-status-dot" class="status-dot critical"></span>
+            <div>
+              <div class="text-10 font-bold uppercase tracking-wider text-slate-500">Live Line Health Pulse</div>
+              <div id="hero-headline" class="text-sm font-bold text-slate-900">Analyzing line performance…</div>
+            </div>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <button id="hero-ml-pill" type="button" class="btn btn-secondary btn-sm" title="Open ML Pattern Recognition">ML Pattern: Analyzing…</button>
+            <button id="hero-fix-btn" type="button" class="btn btn-primary btn-sm">Inspect #1 Problem →</button>
+          </div>
+        </div>
+        <div class="hero-grid">
+          <div id="hero-oee-gauge" class="hero-gauge-box"></div>
+          <div id="hero-line-svg" class="svg-map-wrap"></div>
+        </div>
+      </div>
       <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <!-- Left: Guided Symptom Triage -->
         <div class="lg-col-span-5 space-y-4">
@@ -131,7 +190,7 @@
               <li><strong>No stochastic variability or queue simulation:</strong> Uses deterministic cycle times and averages, not discrete-event simulation for random breakdowns, starving, or blocking.</li>
               <li><strong>Single product line &amp; static constraint:</strong> Models one production line at a time assuming a single static bottleneck per shift (does not model shifting bottlenecks or multi-plant routing).</li>
               <li><strong>Defect root cause &amp; on-floor SMED:</strong> Quantifies scrap and changeover losses, but SPC, Gage R&amp;R, 8D RCA, and physical setup choreography require shop-floor follow-up.</li>
-              <li><strong>Validation status:</strong> Functionally implemented and tested against textbook cases. Not yet validated on live factory data.</li>
+              <li><strong>Validation status:</strong> Offline deterministic snapshot engine — connect MES/PLC exports via CSV for plant-floor audits.</li>
             </ul>
           </div>
         </div>
@@ -154,14 +213,14 @@
       </div>
     </section>
 
-    <!-- TAB 2: OEE LOSS TREE (SKILL 24) -->
+    <!-- TAB 2: OEE LOSS TREE -->
     <section id="tab-oee" class="tab-panel hidden space-y-5">
       <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <!-- Inputs -->
         <div class="lg-col-span-4 card">
           <div class="flex items-center justify-between">
             <h2 class="section-heading">Shift &amp; Loss Inputs</h2>
-            <span class="font-mono text-11 text-slate-500">Skill 24</span>
+            <span class="pill-mono">ISO 22400 · OEE</span>
           </div>
           <p class="mt-1 text-xs text-slate-500">Adjust any parameter to run instant what-if scenarios.</p>
 
@@ -176,7 +235,7 @@
             </div>
             <div>
               <label for="oee-breakdown" class="field-label">Breakdowns (min)</label>
-              <input id="oee-breakdown" type="number" min="0" step="1" class="oee-input input-base" />
+              <input id="oee-breakdown" type="number" min="0" step="1" class="oee-input input-base" /><div class="range-row"><input id="oee-breakdown-range" type="range" min="0" max="180" step="1" class="range-slider" /></div>
             </div>
             <div>
               <label for="oee-changeover" class="field-label">Changeovers (min)</label>
@@ -226,7 +285,7 @@
           <div class="mt-4 subbox-emerald">
             <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">Downtime Recovery What-If</div>
             <p id="oee-recovery-note" class="mt-1 text-xs text-emerald-950"></p>
-            <details class="math-details" open>
+            <details class="math-details">
               <summary>Show the math</summary>
               <div id="oee-math-recovery" class="math-block"></div>
             </details>
@@ -239,7 +298,7 @@
             <div class="card-compact">
               <div class="text-11 font-semibold text-slate-500">Availability (A)</div>
               <div id="oee-val-a" class="kpi-value-sm tabular-nums text-slate-900">—</div>
-              <details class="math-details" open>
+              <details class="math-details">
                 <summary>Show the math</summary>
                 <div id="oee-math-a" class="math-block"></div>
               </details>
@@ -247,7 +306,7 @@
             <div class="card-compact">
               <div class="text-11 font-semibold text-slate-500">Performance (P)</div>
               <div id="oee-val-p" class="kpi-value-sm tabular-nums text-slate-900">—</div>
-              <details class="math-details" open>
+              <details class="math-details">
                 <summary>Show the math</summary>
                 <div id="oee-math-p" class="math-block"></div>
               </details>
@@ -255,7 +314,7 @@
             <div class="card-compact">
               <div class="text-11 font-semibold text-slate-500">Quality (Q)</div>
               <div id="oee-val-q" class="kpi-value-sm tabular-nums text-slate-900">—</div>
-              <details class="math-details" open>
+              <details class="math-details">
                 <summary>Show the math</summary>
                 <div id="oee-math-q" class="math-block"></div>
               </details>
@@ -263,7 +322,7 @@
             <div class="card-dark">
               <div class="text-11 font-semibold text-slate-300">Overall OEE</div>
               <div id="oee-val-total" class="kpi-value-sm tabular-nums text-white">—</div>
-              <details class="math-details math-details--dark" open>
+              <details class="math-details math-details--dark">
                 <summary>Show the math</summary>
                 <div id="oee-math-total" class="math-block"></div>
               </details>
@@ -277,7 +336,7 @@
                 <canvas id="chart-oee-tree"></canvas>
               </div>
               <div id="oee-six-losses-grid" class="six-losses-grid"></div>
-              <details class="math-details" open>
+              <details class="math-details">
                 <summary>Show the math — Six Big Losses Breakdown</summary>
                 <div id="oee-math-six-losses" class="math-block"></div>
               </details>
@@ -287,7 +346,7 @@
               <div class="chart-box">
                 <canvas id="chart-oee-pareto"></canvas>
               </div>
-              <details class="math-details" open>
+              <details class="math-details">
                 <summary>Show the math — CSV Reason Pareto</summary>
                 <div id="oee-math-pareto" class="math-block"></div>
               </details>
@@ -299,6 +358,13 @@
 
     <!-- TAB 3: BOTTLENECK FINDER -->
     <section id="tab-bottleneck" class="tab-panel hidden space-y-5">
+      <div class="card-chart">
+        <div class="flex items-center justify-between">
+          <h3 class="sub-heading">Live Serial Line Flow Map (Cycle Time vs. Takt)</h3>
+          <span class="pill-mono">Auto-updates on edit</span>
+        </div>
+        <div id="bn-svg-flow" class="svg-map-wrap"></div>
+      </div>
       <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <div class="lg-col-span-5 card">
           <div class="flex flex-wrap items-center justify-between gap-2">
@@ -307,7 +373,16 @@
               <p class="mt-0-5 text-xs text-slate-500">Available shift time (s), demand, and station cycle times (s).</p>
             </div>
             <div class="flex flex-wrap items-center gap-2">
-              <button id="btn-bn-load-csv" type="button" class="btn btn-secondary btn-sm">Load Sample CSV</button>
+              <select id="bn-preset-select" class="input-sm" aria-label="Load industry line preset">
+                <option value="">Load Industry Preset…</option>
+                <option value="automotive">Automotive Parts (5 Stations)</option>
+                <option value="rmg">Garment Sewing RMG (8 Stations)</option>
+                <option value="pharma">Pharma Blister Pack (7 Stations)</option>
+                <option value="smt">Electronics SMT Line (6 Stations)</option>
+                <option value="fmcg">Food &amp; Beverage Bottling (7 Stations)</option>
+                <option value="steel">Heavy Steel &amp; CNC Cell (6 Stations)</option>
+              </select>
+              <button id="btn-bn-load-csv" type="button" class="btn btn-secondary btn-sm">Load CSV</button>
               <button id="btn-bn-add" type="button" class="btn btn-primary btn-sm">+ Add Station</button>
             </div>
           </div>
@@ -319,7 +394,7 @@
             </div>
             <div>
               <label for="bn-demand" class="field-label">Customer Demand / Shift (u)</label>
-              <input id="bn-demand" type="number" min="1" step="1" class="input-base" />
+              <input id="bn-demand" type="number" min="1" step="1" class="input-base" /><div class="range-row"><input id="bn-demand-range" type="range" min="100" max="1000" step="10" class="range-slider" /></div>
             </div>
           </div>
 
@@ -371,7 +446,7 @@
             </div>
           </div>
 
-          <details class="math-details-card" open>
+          <details class="math-details-card">
             <summary>Show the math — Takt, Utilization, Shift Capacity &amp; Gap</summary>
             <div id="bn-math-panel" class="math-block-lg"></div>
           </details>
@@ -379,13 +454,13 @@
       </div>
     </section>
 
-    <!-- TAB 4: LINE BALANCING (RPW - SKILL 06) -->
+    <!-- TAB 4: LINE BALANCING (RPW) -->
     <section id="tab-balancing" class="tab-panel hidden space-y-5">
       <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <div class="lg-col-span-5 card">
           <div class="flex items-center justify-between">
             <h2 class="section-heading">Precedence &amp; Task Table</h2>
-            <span class="font-mono text-11 text-slate-500">Skill 06 · RPW</span>
+            <span class="pill-mono">Helgeson-Birnie</span>
           </div>
           <div class="mt-3 flex items-end gap-3">
             <div class="flex-1">
@@ -445,7 +520,7 @@
             <div id="rpw-stations-list" class="mt-3 space-y-2"></div>
           </div>
 
-          <details class="math-details-card" open>
+          <details class="math-details-card">
             <summary>Show the Math — Helgeson-Birnie RPW &amp; Efficiency</summary>
             <div id="rpw-math-panel" class="math-block-lg"></div>
           </details>
@@ -453,7 +528,7 @@
       </div>
     </section>
 
-    <!-- TAB 5: TOC PRODUCT MIX (SKILL 21) -->
+    <!-- TAB 5: TOC PRODUCT MIX -->
     <section id="tab-toc" class="tab-panel hidden space-y-5">
       <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <div class="lg-col-span-5 card">
@@ -519,7 +594,7 @@
             </div>
           </div>
 
-          <details class="math-details-card" open>
+          <details class="math-details-card">
             <summary>Show the math — Throughput Accounting &amp; Margin Trap Proof</summary>
             <div id="toc-math-panel" class="math-block-lg"></div>
           </details>
@@ -556,7 +631,7 @@
             </div>
             <div class="col-span-2">
               <label for="kb-safety-pct" class="field-label">Safety Factor a (%)</label>
-              <input id="kb-safety-pct" type="number" min="0" step="1" class="kb-input input-base" />
+              <input id="kb-safety-pct" type="number" min="0" step="1" class="kb-input input-base" /><div class="range-row"><input id="kb-safety-range" type="range" min="0" max="50" step="1" class="range-slider" /></div>
             </div>
           </div>
 
@@ -597,7 +672,7 @@
             </div>
           </div>
 
-          <details class="math-details-card" open>
+          <details class="math-details-card">
             <summary>Show the math — Kanban Container Sizing</summary>
             <div id="kb-math-panel" class="math-block-lg"></div>
           </details>
@@ -664,7 +739,7 @@
             </div>
           </div>
 
-          <details class="math-details-card" open>
+          <details class="math-details-card">
             <summary>Show the math — Little's Law Before / After Comparison</summary>
             <div id="ll-math-panel" class="math-block-lg"></div>
           </details>
@@ -786,7 +861,7 @@
             </div>
           </div>
 
-          <details class="math-details-card" open>
+          <details class="math-details-card">
             <summary>Show the math — SMED Conversion, Annual Hours &amp; EPQ Lot-Size Reduction</summary>
             <div id="smed-math-panel" class="math-block-lg"></div>
           </details>
@@ -794,13 +869,579 @@
       </div>
     </section>
 
-    <!-- TAB 9: VALIDATION SUITE -->
+    <!-- TAB 9: VALUE STREAM MATH (VSM) -->
+    <section id="tab-vsm" class="tab-panel hidden space-y-5">
+      <div class="card-chart">
+        <div class="flex items-center justify-between">
+          <h3 class="sub-heading">Live Value Stream Map &amp; Sawtooth Timeline</h3>
+          <span id="vsm-svg-badge" class="pill-mono">Current vs. FIFO Lane</span>
+        </div>
+        <div id="vsm-svg-map" class="svg-map-wrap"></div>
+      </div>
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-5 space-y-5">
+          <div class="card">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="section-heading">Value Stream Inputs</h2>
+                <p class="mt-0-5 text-xs text-slate-500">Enter daily demand, available time, unit cost, and stage WIP piles.</p>
+              </div>
+              <button id="btn-vsm-add-stage" type="button" class="btn btn-primary btn-sm">+ Add Stage</button>
+            </div>
+
+            <div class="mt-3 grid grid-cols-3 gap-2 subbox-slate">
+              <div>
+                <label for="vsm-demand" class="field-label">Demand (u/day)</label>
+                <input id="vsm-demand" type="number" min="1" step="10" class="vsm-input input-base" />
+              </div>
+              <div>
+                <label for="vsm-avail-sec" class="field-label">Avail (s/day)</label>
+                <input id="vsm-avail-sec" type="number" min="60" step="600" class="vsm-input input-base" />
+              </div>
+              <div>
+                <label for="vsm-unit-cost" class="field-label">Unit Cost ($)</label>
+                <input id="vsm-unit-cost" type="number" min="0" step="10" class="vsm-input input-base" />
+              </div>
+            </div>
+
+            <div class="mt-4 table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr>
+                    <th>Stage</th>
+                    <th>VA CT (s)</th>
+                    <th>WIP (u)</th>
+                    <th>Days</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="vsm-stages-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="flex items-center justify-between">
+              <h2 class="section-heading">Future-State FIFO Lane What-If</h2>
+              <span class="font-mono text-11 text-slate-500">Pull Cap</span>
+            </div>
+            <p class="mt-1 text-xs text-slate-500">Replace one stage's push WIP pile with a capped FIFO lane of N hours.</p>
+
+            <div class="mt-3 grid grid-cols-2 gap-3 subbox-emerald">
+              <div>
+                <label for="vsm-fifo-stage" class="field-label">Target Stage WIP</label>
+                <select id="vsm-fifo-stage" class="vsm-input input-base"></select>
+              </div>
+              <div>
+                <label for="vsm-fifo-hours" class="field-label">FIFO Lane Size (hours)</label>
+                <input id="vsm-fifo-hours" type="number" min="0.5" step="0.5" class="vsm-input input-base" /><div class="range-row"><input id="vsm-fifo-hours-range" type="range" min="0.5" max="16" step="0.5" class="range-slider" /></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg-col-span-7 space-y-5">
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-3">
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Total Inventory</div>
+              <div id="vsm-cur-days" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <div class="kpi-sub">days of supply</div>
+            </div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Current Lead Time</div>
+              <div id="vsm-cur-lt" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <div id="vsm-cur-va" class="kpi-sub font-mono tabular-nums">—</div>
+            </div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Current PCE</div>
+              <div id="vsm-cur-pce" class="kpi-value-sm tabular-nums text-amber-700">—</div>
+              <div class="kpi-sub">VA / Lead Time</div>
+            </div>
+            <div class="card-dark">
+              <div class="text-11 font-semibold text-slate-300">Cash Freed</div>
+              <div id="vsm-fut-cash-freed" class="kpi-value-sm tabular-nums text-white">—</div>
+              <div id="vsm-fut-units-freed" class="kpi-sub font-mono tabular-nums text-slate-300">—</div>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 sm-grid-cols-3 gap-3">
+            <div class="card-emerald">
+              <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">FIFO Lane Units</div>
+              <div id="vsm-fut-lane" class="kpi-value-sm tabular-nums text-emerald-950">—</div>
+              <div id="vsm-fut-lane-sub" class="kpi-sub text-emerald-800">—</div>
+            </div>
+            <div class="card-emerald">
+              <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">Future Lead Time</div>
+              <div id="vsm-fut-lt" class="kpi-value-sm tabular-nums text-emerald-950">—</div>
+              <div id="vsm-fut-lt-delta" class="kpi-sub font-mono tabular-nums text-emerald-800">—</div>
+            </div>
+            <div class="card-emerald">
+              <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">Future PCE</div>
+              <div id="vsm-fut-pce" class="kpi-value-sm tabular-nums text-emerald-950">—</div>
+              <div id="vsm-fut-pce-gain" class="kpi-sub font-mono tabular-nums text-emerald-800">—</div>
+            </div>
+          </div>
+
+          <div class="card-chart">
+            <h3 class="sub-heading">Inventory Days of Supply by Stage (Current vs. Future State)</h3>
+            <div class="chart-box">
+              <canvas id="chart-vsm"></canvas>
+            </div>
+          </div>
+
+          <details class="math-details-card">
+            <summary>Show the math — Days of Supply, Lead Time, PCE &amp; FIFO Cash Freed</summary>
+            <div id="vsm-math-panel" class="math-block-lg"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: RISK CONTROL (FMEA + SPC / Cpk) -->
+    <section id="tab-risk" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-6 space-y-5">
+          <div class="card">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="section-heading">FMEA Risk Matrix (S × O × D)</h2>
+                <p class="mt-0-5 text-xs text-slate-500">Rank failure modes by RPN and Action Priority before breakdowns or defects hit.</p>
+              </div>
+              <button id="btn-fmea-add" type="button" class="btn btn-primary btn-sm">+ Add Failure Mode</button>
+            </div>
+            <div class="mt-3 table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Station</th><th>Failure Mode</th><th>S</th><th>O</th><th>D</th><th>RPN</th><th>Priority</th><th></th></tr>
+                </thead>
+                <tbody id="fmea-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="section-heading">SPC Process Capability Inputs</h2>
+            <p class="mt-1 text-xs text-slate-500">Enter spec limits and sequential part measurements (comma-separated) for Individuals chart &amp; Cp/Cpk.</p>
+            <div class="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label for="spc-lsl" class="field-label">LSL (Lower Spec)</label>
+                <input id="spc-lsl" type="number" step="0.01" class="spc-input input-base" />
+              </div>
+              <div>
+                <label for="spc-usl" class="field-label">USL (Upper Spec)</label>
+                <input id="spc-usl" type="number" step="0.01" class="spc-input input-base" />
+              </div>
+              <div class="col-span-2">
+                <label for="spc-values" class="field-label">Sequential Measurements (comma-separated)</label>
+                <textarea id="spc-values" rows="3" class="spc-input textarea-csv"></textarea>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg-col-span-6 space-y-5">
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-3">
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Top RPN</div>
+              <div id="risk-val-rpn" class="kpi-value-sm tabular-nums text-rose-700">—</div>
+              <div id="risk-val-high" class="kpi-sub">—</div>
+            </div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Process Cp</div>
+              <div id="spc-val-cp" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <div class="kpi-sub">Potential</div>
+            </div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Process Cpk</div>
+              <div id="spc-val-cpk" class="kpi-value-sm tabular-nums text-emerald-700">—</div>
+              <div id="spc-val-verdict" class="kpi-sub">—</div>
+            </div>
+            <div class="card-dark">
+              <div class="text-11 font-semibold text-slate-300">Out-of-Control</div>
+              <div id="spc-val-ooc" class="kpi-value-sm tabular-nums text-white">—</div>
+              <div class="kpi-sub text-slate-300">Outside ±3σ</div>
+            </div>
+          </div>
+
+          <div class="card-chart">
+            <h3 class="sub-heading">SPC Individuals Control Chart (CL / UCL / LCL vs. Spec)</h3>
+            <div class="chart-box"><canvas id="chart-spc"></canvas></div>
+          </div>
+
+          <details class="math-details-card">
+            <summary>Show the math — FMEA Action Priority &amp; SPC Capability (Cp / Cpk)</summary>
+            <div id="risk-math-panel" class="math-block-lg"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: FORECASTING & STATISTICAL SAFETY STOCK -->
+    <section id="tab-forecast" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-5 space-y-5">
+          <div class="card">
+            <h2 class="section-heading">Holt's Trend Demand Forecast</h2>
+            <p class="mt-1 text-xs text-slate-500">Historical demand periods with level (α) and trend (β) smoothing + bias Tracking Signal.</p>
+            <div class="mt-3 space-y-3">
+              <div>
+                <label for="fc-demands" class="field-label">Historical Demand Series (comma-separated)</label>
+                <textarea id="fc-demands" rows="2" class="fc-input textarea-csv"></textarea>
+              </div>
+              <div class="grid grid-cols-3 gap-2">
+                <div>
+                  <label for="fc-alpha" class="field-label">Alpha (α)</label>
+                  <input id="fc-alpha" type="number" min="0.05" max="1" step="0.05" class="fc-input input-base" />
+                </div>
+                <div>
+                  <label for="fc-beta" class="field-label">Beta (β)</label>
+                  <input id="fc-beta" type="number" min="0" max="1" step="0.05" class="fc-input input-base" />
+                </div>
+                <div>
+                  <label for="fc-horizon" class="field-label">Horizon (h)</label>
+                  <input id="fc-horizon" type="number" min="1" max="12" step="1" class="fc-input input-base" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="section-heading">Statistical Safety Stock &amp; ROP</h2>
+            <p class="mt-1 text-xs text-slate-500">Combined demand &amp; lead-time variability: SS = z · √(L·σ_D² + D²·σ_L²).</p>
+            <div class="mt-3 grid grid-cols-2 gap-3">
+              <div>
+                <label for="ss-avg-d" class="field-label">Avg Daily Demand (D)</label>
+                <input id="ss-avg-d" type="number" min="1" step="10" class="ss-input input-base" />
+              </div>
+              <div>
+                <label for="ss-std-d" class="field-label">Demand Std Dev (σ_D)</label>
+                <input id="ss-std-d" type="number" min="0" step="1" class="ss-input input-base" />
+              </div>
+              <div>
+                <label for="ss-avg-l" class="field-label">Avg Lead Time L (days)</label>
+                <input id="ss-avg-l" type="number" min="0.1" step="0.5" class="ss-input input-base" />
+              </div>
+              <div>
+                <label for="ss-std-l" class="field-label">LT Std Dev (σ_L days)</label>
+                <input id="ss-std-l" type="number" min="0" step="0.1" class="ss-input input-base" />
+              </div>
+              <div class="col-span-2">
+                <label for="ss-service" class="field-label">Target Cycle Service Level</label>
+                <select id="ss-service" class="ss-input input-base">
+                  <option value="90">90% (z = 1.28)</option>
+                  <option value="95" selected>95% (z = 1.64)</option>
+                  <option value="98">98% (z = 2.05)</option>
+                  <option value="99">99% (z = 2.33)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg-col-span-7 space-y-5">
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-3">
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Next Period Forecast</div>
+              <div id="fc-val-next" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <div id="fc-val-trend" class="kpi-sub font-mono">—</div>
+            </div>
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">MAPE / Tracking</div>
+              <div id="fc-val-mape" class="kpi-value-sm tabular-nums text-amber-700">—</div>
+              <div id="fc-val-ts" class="kpi-sub font-mono">—</div>
+            </div>
+            <div class="card-emerald">
+              <div class="text-11 font-bold uppercase tracking-wider text-emerald-900">Safety Stock</div>
+              <div id="ss-val-ss" class="kpi-value-sm tabular-nums text-emerald-950">—</div>
+              <div id="ss-val-z" class="kpi-sub font-mono text-emerald-800">—</div>
+            </div>
+            <div class="card-dark">
+              <div class="text-11 font-semibold text-slate-300">Reorder Point (ROP)</div>
+              <div id="ss-val-rop" class="kpi-value-sm tabular-nums text-white">—</div>
+              <div id="ss-val-cycle" class="kpi-sub text-slate-300">—</div>
+            </div>
+          </div>
+
+          <div class="card-chart">
+            <h3 class="sub-heading">Actual Demand vs. Holt Exponential Smoothing Forecast</h3>
+            <div class="chart-box"><canvas id="chart-forecast"></canvas></div>
+          </div>
+
+          <details class="math-details-card">
+            <summary>Show the math — Holt Forecast, Tracking Signal &amp; Statistical Safety Stock</summary>
+            <div id="fc-math-panel" class="math-block-lg"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: FINANCIAL DAMAGE CONTROL & STRESS TEST -->
+    <section id="tab-damage" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-4 card">
+          <h2 class="section-heading">Cost &amp; Exposure Parameters</h2>
+          <p class="mt-1 text-xs text-slate-500">Translates your live OEE downtime, scrap, and bottleneck load into real financial bleed across Base, Stress, and Worst-Case scenarios.</p>
+          <div class="mt-4 grid grid-cols-2 gap-3">
+            <div>
+              <label for="dmg-margin" class="field-label">Unit Margin ($/u)</label>
+              <input id="dmg-margin" type="number" min="0" step="5" class="dmg-input input-base" />
+            </div>
+            <div>
+              <label for="dmg-scrap" class="field-label">Scrap Cost ($/u)</label>
+              <input id="dmg-scrap" type="number" min="0" step="5" class="dmg-input input-base" />
+            </div>
+            <div>
+              <label for="dmg-overhead" class="field-label">Downtime Burn ($/hr)</label>
+              <input id="dmg-overhead" type="number" min="0" step="25" class="dmg-input input-base" />
+            </div>
+            <div>
+              <label for="dmg-shifts" class="field-label">Shifts / Year</label>
+              <input id="dmg-shifts" type="number" min="1" step="50" class="dmg-input input-base" />
+            </div>
+          </div>
+        </div>
+
+        <div class="lg-col-span-8 space-y-5">
+          <div class="grid grid-cols-1 sm-grid-cols-3 gap-3">
+            <div class="card-compact">
+              <div class="text-11 font-semibold text-slate-500">Base Shift Loss</div>
+              <div id="dmg-base-shift" class="kpi-value-sm tabular-nums text-slate-900">—</div>
+              <div id="dmg-base-yr" class="kpi-sub font-mono">—</div>
+            </div>
+            <div class="card-amber">
+              <div class="text-11 font-bold uppercase tracking-wider text-amber-800">Stress Scenario</div>
+              <div id="dmg-stress-shift" class="kpi-value-sm tabular-nums text-amber-800">—</div>
+              <div id="dmg-stress-yr" class="kpi-sub font-mono">—</div>
+            </div>
+            <div class="card-rose">
+              <div class="text-11 font-bold uppercase tracking-wider text-rose-800">Worst-Case Exposure</div>
+              <div id="dmg-worst-shift" class="kpi-value-sm tabular-nums text-rose-700">—</div>
+              <div id="dmg-worst-yr" class="kpi-sub font-mono">—</div>
+            </div>
+          </div>
+
+          <div class="card-chart">
+            <h3 class="sub-heading">Shift Financial Bleed Breakdown: Base vs. Stress vs. Worst Case ($)</h3>
+            <div class="chart-box"><canvas id="chart-damage"></canvas></div>
+          </div>
+
+          <div class="card">
+            <h3 class="sub-heading">Scenario Stress-Test Matrix</h3>
+            <div class="mt-3 table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Scenario</th><th>Demand</th><th>BN Util %</th><th>Gap (u)</th><th>OEE %</th><th>Shift Loss</th><th>Annual Exposure</th></tr>
+                </thead>
+                <tbody id="dmg-matrix-tbody" class="font-mono"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <details class="math-details-card">
+            <summary>Show the math — Downtime Burn, Lost Margin &amp; COPQ</summary>
+            <div id="dmg-math-panel" class="math-block-lg"></div>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: SCHEDULING, WORK STUDY (SAM) & NIOSH ERGONOMICS -->
+    <section id="tab-workstudy" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Work Study · PMTS / GSD / SAM Derivation</h2>
+            <span class="pill-mono">1 TMU = 0.036 s</span>
+          </div>
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-2">
+            <div><label for="sam-tmu" class="field-label">Total TMUs</label><input id="sam-tmu" type="number" min="1" step="50" class="ws-input input-base" /></div>
+            <div><label for="sam-pfd" class="field-label">PF&amp;D (%)</label><input id="sam-pfd" type="number" min="0" step="1" class="ws-input input-base" /></div>
+            <div><label for="sam-hrs" class="field-label">Shift (h)</label><input id="sam-hrs" type="number" min="1" step="0.5" class="ws-input input-base" /></div>
+            <div><label for="sam-eff" class="field-label">Line Eff (%)</label><input id="sam-eff" type="number" min="1" max="120" step="1" class="ws-input input-base" /></div>
+          </div>
+          <div id="sam-output" class="subbox-emerald font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Ergonomics · NIOSH Lifting Equation (RWL &amp; LI)</h2>
+            <span class="pill-mono">LC = 23 kg</span>
+          </div>
+          <div class="grid grid-cols-3 sm-grid-cols-6 gap-2">
+            <div><label for="niosh-load" class="field-label">Load (kg)</label><input id="niosh-load" type="number" min="1" step="1" class="ws-input input-base" /></div>
+            <div><label for="niosh-h" class="field-label">H (cm)</label><input id="niosh-h" type="number" min="25" step="1" class="ws-input input-base" /></div>
+            <div><label for="niosh-v" class="field-label">V (cm)</label><input id="niosh-v" type="number" min="0" step="5" class="ws-input input-base" /></div>
+            <div><label for="niosh-d" class="field-label">D (cm)</label><input id="niosh-d" type="number" min="25" step="5" class="ws-input input-base" /></div>
+            <div><label for="niosh-a" class="field-label">Angle (°)</label><input id="niosh-a" type="number" min="0" max="135" step="5" class="ws-input input-base" /></div>
+            <div><label for="niosh-fm" class="field-label">FM (0–1)</label><input id="niosh-fm" type="number" min="0.05" max="1" step="0.05" class="ws-input input-base" /></div>
+          </div>
+          <div id="niosh-output" class="subbox-rose font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-12 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Production Scheduling · SPT / EDD / CR &amp; Johnson's Rule</h2>
+            <span class="pill-mono">Makespan &amp; Tardiness</span>
+          </div>
+          <div id="sched-output" class="grid grid-cols-1 md-grid-cols-2 gap-3 text-xs font-mono"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: AQL, GAGE R&R, 2^3 DOE & 8D RCA -->
+    <section id="tab-quality-adv" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Quality Sampling · ISO 2859-1 AQL Plan</h2>
+            <span class="pill-mono">Level II Normal</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label for="aql-lot" class="field-label">Lot Size</label><input id="aql-lot" type="number" min="2" step="100" class="qa-input input-base" /></div>
+            <div><label for="aql-maj" class="field-label">Major AQL (%)</label><input id="aql-maj" type="number" step="0.5" class="qa-input input-base" /></div>
+            <div><label for="aql-min" class="field-label">Minor AQL (%)</label><input id="aql-min" type="number" step="0.5" class="qa-input input-base" /></div>
+          </div>
+          <div id="aql-output" class="subbox-blue font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Measurement Systems · Gage R&amp;R Analysis</h2>
+            <span class="pill-mono">AIAG &lt;10% / ndc ≥ 5</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label for="grr-ev" class="field-label">Equip Var (EV)</label><input id="grr-ev" type="number" min="0" step="0.001" class="qa-input input-base" /></div>
+            <div><label for="grr-av" class="field-label">Appraiser (AV)</label><input id="grr-av" type="number" min="0" step="0.001" class="qa-input input-base" /></div>
+            <div><label for="grr-pv" class="field-label">Part Var (PV)</label><input id="grr-pv" type="number" min="0.001" step="0.005" class="qa-input input-base" /></div>
+          </div>
+          <div id="grr-output" class="subbox-emerald font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-12 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Corrective Action · 8D Root Cause Case Log</h2>
+            <span class="pill-mono">D3 Containment · D4 5-Why · D5 Poka-Yoke</span>
+          </div>
+          <div class="grid grid-cols-1 md-grid-cols-3 gap-3">
+            <div><label for="rca-d2" class="field-label">D2 · Problem Statement (Is / Is-Not)</label><textarea id="rca-d2" rows="2" class="rca-input textarea-csv"></textarea></div>
+            <div><label for="rca-d3" class="field-label">D3 · Interim Containment Action</label><textarea id="rca-d3" rows="2" class="rca-input textarea-csv"></textarea></div>
+            <div><label for="rca-d5" class="field-label">D5 / D7 · Root Cause &amp; Poka-Yoke Fix</label><textarea id="rca-d5" rows="2" class="rca-input textarea-csv"></textarea></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: CAPEX DCF, STANDARD COSTING, BULLWHIP & ABC-XYZ -->
+    <section id="tab-finance-sc" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Capital Investment · 5-Year DCF (NPV, IRR, Payback)</h2>
+            <span class="pill-mono">5-Year Hurdle</span>
+          </div>
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-2">
+            <div><label for="dcf-capex" class="field-label">CapEx</label><input id="dcf-capex" type="number" step="100000" class="fin-input input-base" /></div>
+            <div><label for="dcf-cf" class="field-label">Annual CF</label><input id="dcf-cf" type="number" step="50000" class="fin-input input-base" /></div>
+            <div><label for="dcf-yrs" class="field-label">Years</label><input id="dcf-yrs" type="number" min="1" max="20" class="fin-input input-base" /></div>
+            <div><label for="dcf-rate" class="field-label">Discount (%)</label><input id="dcf-rate" type="number" step="1" class="fin-input input-base" /></div>
+          </div>
+          <div id="dcf-output" class="subbox-emerald font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Cost Accounting · Variance (MPV/MUV) &amp; Make-or-Buy</h2>
+            <span class="pill-mono">Q* Break-Even</span>
+          </div>
+          <div class="grid grid-cols-3 gap-2">
+            <div><label for="cv-buy" class="field-label">Buy Price</label><input id="cv-buy" type="number" step="10" class="fin-input input-base" /></div>
+            <div><label for="cv-fix" class="field-label">In-House Fixed</label><input id="cv-fix" type="number" step="50000" class="fin-input input-base" /></div>
+            <div><label for="cv-var" class="field-label">In-House Var</label><input id="cv-var" type="number" step="10" class="fin-input input-base" /></div>
+          </div>
+          <div id="cv-output" class="subbox-blue font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Supply Chain · Bullwhip &amp; Risk Pooling</h2>
+            <span class="pill-mono">√(n₂/n₁)</span>
+          </div>
+          <div class="grid grid-cols-2 sm-grid-cols-4 gap-2">
+            <div><label for="bw-dstd" class="field-label">Demand σ</label><input id="bw-dstd" type="number" min="1" class="fin-input input-base" /></div>
+            <div><label for="bw-ostd" class="field-label">Order σ</label><input id="bw-ostd" type="number" min="1" class="fin-input input-base" /></div>
+            <div><label for="bw-w1" class="field-label">WH Before</label><input id="bw-w1" type="number" min="1" class="fin-input input-base" /></div>
+            <div><label for="bw-w2" class="field-label">WH After</label><input id="bw-w2" type="number" min="1" class="fin-input input-base" /></div>
+          </div>
+          <div id="bw-output" class="subbox-slate font-mono text-xs"></div>
+        </div>
+
+        <div class="lg-col-span-6 card space-y-3">
+          <div class="flex items-center justify-between">
+            <h2 class="section-heading">Inventory Policy · ABC-XYZ 9-Cell Matrix</h2>
+            <span class="pill-mono">Pareto × CV</span>
+          </div>
+          <div id="abcxyz-output" class="table-wrap"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB: ML PATTERN RECOGNITION, ANOMALIES & PRESCRIPTIVE PLAYBOOK -->
+    <section id="tab-ml" class="tab-panel hidden space-y-5">
+      <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
+        <div class="lg-col-span-5 space-y-5">
+          <div class="card-emerald">
+            <div class="flex items-center justify-between gap-2">
+              <span class="text-11 font-bold uppercase tracking-wider text-emerald-900">Cosine-Similarity Pattern Match</span>
+              <span id="ml-pattern-conf" class="pill-dark">—% match</span>
+            </div>
+            <h2 id="ml-pattern-name" class="mt-2 text-sm font-bold text-slate-900">—</h2>
+            <p id="ml-recovery-est" class="mt-1 font-mono text-xs text-emerald-800">—</p>
+            <ol id="ml-playbook-list" class="mt-3 space-y-1-5 text-xs text-slate-800" style="padding-left: 1.1rem;"></ol>
+            <button id="ml-jump-btn" type="button" class="btn btn-primary btn-sm mt-3">Execute Recommended Fix →</button>
+          </div>
+
+          <div class="card space-y-3">
+            <div class="flex items-center justify-between">
+              <h2 class="section-heading">SPC Nelson Run-Rule &amp; Capability Anomalies</h2>
+              <span id="ml-anomaly-badge" class="badge badge-critical">0 alerts</span>
+            </div>
+            <div id="ml-spc-alerts" class="space-y-2 text-xs"></div>
+          </div>
+
+          <div class="card space-y-2">
+            <h2 class="section-heading">OLS Demand Trend Regression</h2>
+            <div id="ml-ols-summary" class="subbox-slate font-mono text-xs"></div>
+          </div>
+        </div>
+
+        <div class="lg-col-span-7 space-y-5">
+          <div class="card-chart">
+            <h3 class="sub-heading">ML Logistic Station Risk Score (0–100) &amp; Outlier Detection</h3>
+            <div class="chart-box"><canvas id="chart-ml-risk"></canvas></div>
+          </div>
+
+          <div class="card">
+            <h3 class="sub-heading">Per-Station Feature Attribution (Why Flagged)</h3>
+            <div class="mt-3 table-wrap">
+              <table class="data-table">
+                <thead>
+                  <tr><th>Station</th><th>Risk Score</th><th>Tier</th><th>Anomaly</th><th>Primary Driver (Attribution)</th></tr>
+                </thead>
+                <tbody id="ml-risk-tbody" class="font-mono"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- TAB 10: VALIDATION SUITE -->
     <section id="tab-validation" class="tab-panel hidden space-y-5">
       <div class="card">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 class="section-heading">Automated Benchmark Validation Suite</h2>
-            <p class="mt-0-5 text-xs text-slate-500">Executes the exact formulas against known roadmap &amp; textbook benchmarks. All green badges prove calculation integrity.</p>
+            <p class="mt-0-5 text-xs text-slate-500">Automated verification suite validating every calculation engine against industrial engineering reference standards.</p>
           </div>
           <div class="flex items-center gap-2">
             <a href="./tests.html" class="btn btn-secondary">Open Standalone tests.html</a>
@@ -815,7 +1456,7 @@
       </div>
     </section>
 
-    <!-- TAB 7: DATA & CSV -->
+    <!-- TAB 11: DATA & CSV -->
     <section id="tab-data" class="tab-panel hidden space-y-5">
       <div class="grid grid-cols-1 lg-grid-cols-12 gap-5">
         <div class="lg-col-span-6 card">
@@ -844,8 +1485,8 @@
         </div>
 
         <div class="lg-col-span-6 card">
-          <h2 class="section-heading">Active 5-Station Sample Dataset</h2>
-          <p class="mt-1 text-xs text-slate-500">Automotive-parts line designed so station breakdowns (45m), changeovers (25m), and defects (14) reconcile 1-to-1 with the Skill 24 OEE benchmark.</p>
+          <h2 id="data-dataset-heading" class="section-heading">Active Station Dataset</h2>
+          <p class="mt-1 text-xs text-slate-500">Automotive-parts line designed so station breakdowns (45m), changeovers (25m), and defects (14) reconcile station breakdowns, changeovers, and defects directly with OEE and Downtime Pareto.</p>
           <div class="mt-4 table-wrap">
             <table class="data-table">
               <thead>
@@ -866,6 +1507,9 @@
     </section>
   </main>
 
+    </div>
+  </div>
+
   <!-- Print-Only 1-Page Executive Plant Diagnostic Summary -->
   <section id="print-report" class="print-only">
     <div class="print-header">
@@ -875,7 +1519,7 @@
       </div>
       <div class="text-10 font-mono" style="text-align: right;">
         <div id="print-date"></div>
-        <div>Functionally implemented &amp; textbook-tested · Not validated on live factory data</div>
+        <div>Offline Quantitative Plant Diagnostic Report</div>
       </div>
     </div>
     <div id="print-kpi-grid" class="mt-2 grid grid-cols-4 gap-2"></div>
@@ -898,7 +1542,7 @@
           <li>No live machine/PLC data (static manual &amp; CSV snapshots only).</li>
           <li>No stochastic effects (deterministic cycle times; no queue simulation).</li>
           <li>Single product line &amp; static bottleneck per shift; SPC/8D not modeled (SMED uses manual task estimates).</li>
-          <li>Functionally implemented and tested against textbook cases. Not yet validated on live factory data.</li>
+          <li>Offline deterministic snapshot engine — connect MES/PLC exports via CSV for plant-floor audits.</li>
         </ul>
       </div>
     </div>
@@ -907,6 +1551,8 @@
   <script src="./vendor/chart.umd.min.js"></script>
   <script src="./js/calculations.js"></script>
   <script src="./js/rules.js"></script>
+  <script src="./js/datasets.js"></script>
+  <script src="./js/ml_engine.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>

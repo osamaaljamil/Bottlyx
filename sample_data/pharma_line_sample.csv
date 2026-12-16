@@ -1,0 +1,8 @@
+station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason
+S1 Thermoforming,0.37,8,12,3,PVC Roll Splice & Heating
+S2 Tablet Filling,0.42,6,8,4,Feeder Chute Jam
+S3 Vision Camera QC,0.32,2,0,1,Lens Recalibration
+S4 Foil Heat Sealing,0.57,14,14,6,Sealing Roller Temp Drift & Batch Clearance
+S5 Blister Die Cut,0.40,4,4,2,Punch Indexing Fault
+S6 Auto Cartoner,0.48,4,4,2,Carton Flap Jam
+S7 Checkweigh & Pack,0.43,0,0,0,None

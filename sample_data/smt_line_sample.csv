@@ -1,0 +1,7 @@
+station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason
+S1 Solder Paste Print,0.53,5,10,2,Stencil Wipe & Paste Refill
+S2 3D SPI Inspect,0.40,2,0,1,False Call Reset
+S3 Pick & Place,0.90,15,18,4,Nozzle Vacuum Fault & Reel Splice
+S4 Reflow Oven,0.73,2,5,2,Thermal Profile Soak
+S5 AOI Optical Check,0.60,4,2,1,Lighting Calibration
+S6 ICT Test & Pack,0.63,2,0,1,Probe Pin Contact

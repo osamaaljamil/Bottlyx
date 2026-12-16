@@ -1,28 +1,92 @@
-/**
- * Line Diagnostic PWA — Application UI & Charting Controller
- *
- * Pure engineering math lives in `window.LineDiagCalc` (js/calculations.js).
- * This file handles state persistence, CSV I/O, DOM rendering, "Show the math"
- * traces, and Chart.js visualizations.
- */
 (function () {
   'use strict';
 
-  const Calc = window.LineDiagCalc;
-  const Rules = window.LineDiagRules;
-  if (!Calc || !Rules) {
-    throw new Error('LineDiagCalc or LineDiagRules failed to load before js/app.js');
-  }
+  var Calc = window.LineDiagCalc;
+  var Rules = window.LineDiagRules;
 
-  const STORAGE_KEY = 'line_diagnostic_v1_state';
-  const SAMPLE_CSV_URL = './sample_data/automotive_5station_sample.csv';
+  var DEFAULT_CSV = [
+    'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+    'S1 Stamping Press,1.15,18,15,3,Die Jam & Tooling Setup',
+    'S2 CNC Drilling,1.55,22,10,5,Spindle Tool Breakage & Fixture Change',
+    'S3 Robotic Weld,1.2,5,0,2,Weld Tip Fouling Fault',
+    'S4 Deburr & Wash,0.95,0,0,1,None',
+    'S5 Final QC & Pack,1.1,0,0,3,None'
+  ].join('\n');
 
-  // ===========================================================================
-  // DEFAULT STATE & SAFE LEGACY MIGRATION
-  // ===========================================================================
+  var INDUSTRY_PRESETS = {
+    automotive: {
+      label: 'Automotive Parts Line (5 Stations)',
+      bnAvailableSec: 27000,
+      shiftDemand: 320,
+      oee: { shiftMin: 480, plannedStopMin: 30, breakdownMin: 45, changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14 },
+      csv: [
+        'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+        'S1 Stamping Press,1.15,18,15,3,Die Jam & Tooling Setup',
+        'S2 CNC Drilling,1.55,22,10,5,Spindle Tool Breakage & Fixture Change',
+        'S3 Robotic Weld,1.20,5,0,2,Weld Tip Fouling Fault',
+        'S4 Deburr & Wash,0.95,0,0,1,None',
+        'S5 Final QC & Pack,1.10,0,0,3,None'
+      ].join('\n')
+    },
+    rmg: {
+      label: 'Garment Sewing RMG Line (8 Stations)',
+      bnAvailableSec: 28800,
+      shiftDemand: 720,
+      oee: { shiftMin: 480, plannedStopMin: 30, breakdownMin: 34, changeoverMin: 28, idealCycleMin: 0.55, totalUnits: 640, defects: 26 },
+      csv: [
+        'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+        'S1 Cutting & Bundling,0.47,4,8,2,Marker Alignment',
+        'S2 Collar Prep,0.57,5,4,3,Needle Breakage',
+        'S3 Shoulder Join,0.52,3,2,2,Thread Tension Fault',
+        'S4 Sleeve Attach,0.77,12,8,9,Folder Jam & Style Changeover',
+        'S5 Side Seam Overlock,0.63,6,4,5,Looper Skip & Thread Break',
+        'S6 Bottom Hemming,0.55,2,2,2,Trim Guide Drift',
+        'S7 Button & Bartack,0.68,2,0,2,Feeder Misfeed',
+        'S8 Final Press & QC,0.58,0,0,1,None'
+      ].join('\n')
+    },
+    pharma: {
+      label: 'Pharma Blister Packaging Line (7 Stations)',
+      bnAvailableSec: 27000,
+      shiftDemand: 900,
+      oee: { shiftMin: 480, plannedStopMin: 30, breakdownMin: 38, changeoverMin: 42, idealCycleMin: 0.42, totalUnits: 810, defects: 18 },
+      csv: [
+        'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+        'S1 Thermoforming,0.37,8,12,3,PVC Roll Splice & Heating',
+        'S2 Tablet Filling,0.42,6,8,4,Feeder Chute Jam',
+        'S3 Vision Camera QC,0.32,2,0,1,Lens Recalibration',
+        'S4 Foil Heat Sealing,0.57,14,14,6,Sealing Roller Temp Drift & Batch Clearance',
+        'S5 Blister Die Cut,0.40,4,4,2,Punch Indexing Fault',
+        'S6 Auto Cartoner,0.48,4,4,2,Carton Flap Jam',
+        'S7 Checkweigh & Pack,0.43,0,0,0,None'
+      ].join('\n')
+    },
+    smt: {
+      label: 'Electronics SMT Assembly Line (6 Stations)',
+      bnAvailableSec: 27000,
+      shiftDemand: 560,
+      oee: { shiftMin: 480, plannedStopMin: 30, breakdownMin: 30, changeoverMin: 35, idealCycleMin: 0.65, totalUnits: 495, defects: 11 },
+      csv: [
+        'station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason',
+        'S1 Solder Paste Print,0.53,5,10,2,Stencil Wipe & Paste Refill',
+        'S2 3D SPI Inspect,0.40,2,0,1,False Call Reset',
+        'S3 Pick & Place,0.90,15,18,4,Nozzle Vacuum Fault & Reel Splice',
+        'S4 Reflow Oven,0.73,2,5,2,Thermal Profile Soak',
+        'S5 AOI Optical Check,0.60,4,2,1,Lighting Calibration',
+        'S6 ICT Test & Pack,0.63,2,0,1,Probe Pin Contact'
+      ].join('\n')
+    }
+  };
 
-  function getDefaultState() {
+  function createDefaultState() {
+    var parsed = Calc.parseStationCsv(DEFAULT_CSV);
     return {
+      activeTab: 'triage',
+      activeScenario: 'automotive',
+      selectedSymptom: null,
+      triageAnswers: {},
+      csvText: DEFAULT_CSV,
+      csvStations: parsed.stations,
       oee: {
         shiftMin: 480,
         plannedStopMin: 30,
@@ -31,84 +95,36 @@
         idealCycleMin: 1.2,
         totalUnits: 260,
         defects: 14,
-        minorStopsMin: null,
-        reducedSpeedMin: null,
-        startupRejects: null,
-        productionRejects: null
+        minorStopsMin: '',
+        reducedSpeedMin: '',
+        startupRejects: '',
+        productionRejects: ''
       },
       bnAvailableSec: 27000,
-      shiftDemand: 320,
-      stations: [
-        {
-          name: 'S1 Stamping Press',
-          cycleMin: 1.15,
-          cycleSec: 69,
-          breakdownMin: 18,
-          changeoverMin: 15,
-          defects: 3,
-          downtimeReason: 'Die Jam & Tooling Setup'
-        },
-        {
-          name: 'S2 CNC Drilling',
-          cycleMin: 1.55,
-          cycleSec: 93,
-          breakdownMin: 22,
-          changeoverMin: 10,
-          defects: 5,
-          downtimeReason: 'Spindle Tool Breakage & Fixture Change'
-        },
-        {
-          name: 'S3 Robotic Weld',
-          cycleMin: 1.20,
-          cycleSec: 72,
-          breakdownMin: 5,
-          changeoverMin: 0,
-          defects: 2,
-          downtimeReason: 'Weld Tip Fouling Fault'
-        },
-        {
-          name: 'S4 Deburr & Wash',
-          cycleMin: 0.95,
-          cycleSec: 57,
-          breakdownMin: 0,
-          changeoverMin: 0,
-          defects: 1,
-          downtimeReason: 'None'
-        },
-        {
-          name: 'S5 Final QC & Pack',
-          cycleMin: 1.10,
-          cycleSec: 66,
-          breakdownMin: 0,
-          changeoverMin: 0,
-          defects: 3,
-          downtimeReason: 'None'
-        }
+      shiftDemand: 600,
+      bnStations: [
+        { name: 'Station 1', cycleSec: 38 },
+        { name: 'Station 2', cycleSec: 42 },
+        { name: 'Station 3', cycleSec: 52 },
+        { name: 'Station 4', cycleSec: 40 },
+        { name: 'Station 5', cycleSec: 36 }
       ],
-      rpwTaktSec: 42,
+      rpwTaktSec: 40,
       rpwTasks: [
-        { id: 'T1', time: 14, preds: [] },
-        { id: 'T2', time: 18, preds: ['T1'] },
-        { id: 'T3', time: 12, preds: ['T1'] },
-        { id: 'T4', time: 16, preds: ['T2'] },
-        { id: 'T5', time: 10, preds: ['T2', 'T3'] },
-        { id: 'T6', time: 15, preds: ['T3'] },
-        { id: 'T7', time: 20, preds: ['T4'] },
-        { id: 'T8', time: 14, preds: ['T5'] },
-        { id: 'T9', time: 11, preds: ['T6'] },
-        { id: 'T10', time: 18, preds: ['T7', 'T8'] },
-        { id: 'T11', time: 16, preds: ['T8', 'T9'] },
-        { id: 'T12', time: 15, preds: ['T10'] },
-        { id: 'T13', time: 19, preds: ['T11'] },
-        { id: 'T14', time: 12, preds: ['T12', 'T13'] }
+        { id: 'A', time: 10, preds: [] },
+        { id: 'B', time: 20, preds: ['A'] },
+        { id: 'C', time: 15, preds: ['A'] },
+        { id: 'D', time: 25, preds: ['B', 'C'] },
+        { id: 'E', time: 10, preds: ['D'] },
+        { id: 'F', time: 5, preds: ['E'] }
       ],
       toc: {
         bottleneckCapMin: 2400,
-        operatingExpense: 9000,
+        operatingExpense: 0,
         products: [
-          { name: 'Product A', price: 120, tvc: 45, demand: 100, bnMin: 25 },
-          { name: 'Product B', price: 90, tvc: 40, demand: 120, bnMin: 10 },
-          { name: 'Product C', price: 105, tvc: 45, demand: 100, bnMin: 15 }
+          { name: 'A', price: 100, materialCost: 40, bnMin: 17, demandCap: 80 },
+          { name: 'B', price: 75, materialCost: 30, bnMin: 5, demandCap: 150 },
+          { name: 'C', price: 60, materialCost: 20, bnMin: 8, demandCap: 100 }
         ]
       },
       kanban: {
@@ -139,106 +155,199 @@
           { name: 'First-piece inspection', minutes: 1, tag: 'Internal' }
         ],
         improvements: [
-          { taskIndex: 7, taskName: 'Clamp with bolts', newMinutes: 1, note: 'Quarter-turn cam locks' },
-          { taskIndex: 8, taskName: 'Trial runs and adjustments', newMinutes: 0, note: 'Positive stop pins' }
+          { taskName: 'Clamp with bolts', newMinutes: 1, note: 'Quick-release hydraulic clamps' },
+          { taskName: 'Trial runs and adjustments', newMinutes: 0, note: 'Stop blocks & standardized settings' }
         ]
+      },
+      vsm: {
+        dailyDemand: 400,
+        availableSecPerDay: 28800,
+        unitCost: 350,
+        fifoStageIndex: 1,
+        fifoHours: 4,
+        stages: [
+          { name: 'Cutting', vaCycleSec: 20, wipUnits: 800 },
+          { name: 'Welding', vaCycleSec: 40, wipUnits: 2000 },
+          { name: 'Machining', vaCycleSec: 35, wipUnits: 400 },
+          { name: 'Painting', vaCycleSec: 30, wipUnits: 400 },
+          { name: 'Assembly', vaCycleSec: 45, wipUnits: 400 }
+        ]
+      },
+      fmea: [
+        { station: 'S2 CNC Drilling', mode: 'Spindle Tool Breakage', severity: 9, occurrence: 6, detection: 5, action: 'Tool-life counter & vibration alarm' },
+        { station: 'S1 Stamping Press', mode: 'Die Jam / Misfeed', severity: 8, occurrence: 5, detection: 4, action: 'Optical strip sensor & PM checklist' },
+        { station: 'S3 Robotic Weld', mode: 'Weld Tip Fouling', severity: 7, occurrence: 4, detection: 5, action: 'Auto tip-dress every 150 cycles' },
+        { station: 'S5 Final QC & Pack', mode: 'Label Misalignment', severity: 3, occurrence: 4, detection: 3, action: 'Vision barcode verifier' }
+      ],
+      spc: {
+        lsl: 9.90,
+        usl: 10.10,
+        valuesText: '10.00, 10.02, 9.99, 10.01, 10.00, 10.03, 9.98, 10.01, 10.02, 9.99'
+      },
+      forecast: {
+        demandsText: '380, 395, 410, 405, 425, 440, 435, 455',
+        alpha: 0.3,
+        beta: 0.2,
+        horizon: 3
+      },
+      safetyStock: {
+        avgDemand: 400,
+        stdDemand: 30,
+        avgLeadTime: 4,
+        stdLeadTime: 0.5,
+        serviceLevelPct: 95
+      },
+      damage: {
+        marginPerUnit: 60,
+        scrapCostPerUnit: 40,
+        overheadPerHour: 250,
+        shiftsPerYear: 500
+      },
+      workstudy: {
+        totalTmu: 1200, pfdPct: 15, shiftHours: 8, lineEffPct: 85,
+        loadKg: 18, H: 40, V: 75, D: 25, A: 45, FM: 0.75, CM: 1.0
+      },
+      qualityAdv: {
+        lotSize: 4500, aqlMajor: 1.5, aqlMinor: 4.0,
+        ev: 0.006, av: 0.004, pv: 0.095,
+        d2: 'Stamped bracket flange distortion > 0.3 mm on S1 Press (Line A only).',
+        d3: '100% go/no-go fixture gauge check before S2 CNC; quarantine suspect lot.',
+        d5: 'Root cause: worn die guide pin. Poka-Yoke: optical strip-alignment sensor + PM pin replacement.'
+      },
+      financeSc: {
+        capex: 3000000, annualCashFlow: 900000, years: 5, discountRatePct: 12,
+        buyPrice: 450, inHouseFixed: 1200000, inHouseVar: 290,
+        demandStd: 50, orderStd: 100, warehousesBefore: 4, warehousesAfter: 1, baseSafetyStock: 2000
       }
     };
   }
 
-  /**
-   * Non-destructively migrate saved v1 state:
-   * - Defaults missing optional OEE split keys to null.
-   * - Backfills `downtimeReason` by station name ONLY when undefined.
-   */
-  function migrateSavedState(parsed) {
-    const def = getDefaultState();
-    const defaultReasonByName = new Map(
-      def.stations.map(function (s) { return [s.name, s.downtimeReason]; })
-    );
+  var STORAGE_KEY = 'line_diagnostic_state_v18';
+  var THEME_KEY = 'line_diagnostic_theme_v11';
+  var TAB_TITLES = {
+    triage: 'Triage & Diagnosis',
+    oee: 'OEE Loss Tree',
+    bottleneck: 'Bottleneck Finder',
+    balancing: 'Line Balancing (RPW)',
+    toc: 'TOC Product Mix',
+    smed: 'SMED Changeover',
+    vsm: 'Value Stream Math',
+    kanban: 'Kanban Sizing',
+    'littles-law': "Little's Law",
+    risk: 'Risk Control (FMEA & SPC)',
+    forecast: 'Forecast & Safety Stock',
+    damage: 'Financial Damage & Stress Test',
+    ml: 'ML Pattern Recognition & Anomalies',
+    workstudy: 'Scheduling, SAM & NIOSH Ergonomics',
+    'quality-adv': 'AQL Sampling, Gage R&R & 8D RCA',
+    'finance-sc': 'CapEx DCF, Costing & ABC-XYZ',
+    validation: 'Validation Suite',
+    data: 'Data & CSV'
+  };
+  var KEY_TAB_ORDER = ['triage', 'oee', 'bottleneck', 'balancing', 'toc', 'smed', 'vsm', 'kanban', 'littles-law'];
 
-    const optKeys = ['minorStopsMin', 'reducedSpeedMin', 'startupRejects', 'productionRejects'];
-    for (let i = 0; i < optKeys.length; i++) {
-      const k = optKeys[i];
-      if (parsed.oee[k] === undefined) {
-        parsed.oee[k] = null;
-      }
-    }
-
-    parsed.stations = parsed.stations.map(function (s) {
-      const next = Object.assign({}, s);
-      if (next.downtimeReason === undefined) {
-        const matchedReason = defaultReasonByName.get(next.name);
-        next.downtimeReason = matchedReason !== undefined ? matchedReason : 'None';
-      }
-      if (typeof next.cycleSec !== 'number' && typeof next.cycleMin === 'number') {
-        next.cycleSec = Math.round(next.cycleMin * 60 * 1e6) / 1e6;
-      }
-      if (typeof next.cycleMin !== 'number' && typeof next.cycleSec === 'number') {
-        next.cycleMin = next.cycleSec / 60;
-      }
-      return next;
-    });
-
-    if (typeof parsed.bnAvailableSec !== 'number' || parsed.bnAvailableSec <= 0) {
-      parsed.bnAvailableSec = def.bnAvailableSec;
-    }
-    if (typeof parsed.shiftDemand !== 'number') {
-      parsed.shiftDemand = def.shiftDemand;
-    }
-    if (typeof parsed.rpwTaktSec !== 'number') {
-      parsed.rpwTaktSec = def.rpwTaktSec;
-    }
-    if (!parsed.kanban || typeof parsed.kanban !== 'object') {
-      parsed.kanban = def.kanban;
-    } else {
-      parsed.kanban = Object.assign({}, def.kanban, parsed.kanban);
-    }
-    if (!parsed.littlesLaw || typeof parsed.littlesLaw !== 'object') {
-      parsed.littlesLaw = def.littlesLaw;
-    } else {
-      parsed.littlesLaw = Object.assign({}, def.littlesLaw, parsed.littlesLaw);
-    }
-    if (!parsed.smed || typeof parsed.smed !== 'object' || !Array.isArray(parsed.smed.tasks)) {
-      parsed.smed = def.smed;
-    } else {
-      parsed.smed = Object.assign({}, def.smed, parsed.smed);
-      if (!Array.isArray(parsed.smed.improvements)) {
-        parsed.smed.improvements = def.smed.improvements;
-      }
-    }
-
-    return parsed;
-  }
-
-  function isUnmodifiedDefaultState(current) {
-    return JSON.stringify(current) === JSON.stringify(getDefaultState());
-  }
-
-  let state = getDefaultState();
-  try {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    if (saved) {
-      const parsed = JSON.parse(saved);
-      if (parsed && parsed.oee && Array.isArray(parsed.stations) && Array.isArray(parsed.rpwTasks) && parsed.toc) {
-        state = migrateSavedState(parsed);
-      }
-    }
-  } catch (e) {
-    /* sandbox storage fallback */
-  }
-
-  function saveState() {
+  function loadInitialState() {
     try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
-    } catch (e) {
-      /* ignore storage quota/sandbox errors */
+      var raw = window.localStorage && window.localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        var saved = JSON.parse(raw);
+        if (saved && saved.oee && saved.vsm && saved.fmea && saved.workstudy && saved.qualityAdv && saved.financeSc) {
+          saved._modified = true;
+          return saved;
+        }
+      }
+    } catch (e) {}
+    return createDefaultState();
+  }
+
+  function persistState() {
+    state._modified = true;
+    try {
+      if (window.localStorage) window.localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {}
+    updateSavePill();
+  }
+
+  function applyFactoryScenario(key) {
+    var ds = window.LineDiagDatasets && window.LineDiagDatasets[key];
+    if (!ds) return false;
+    var parsed = Calc.parseStationCsv(ds.csv);
+    if (parsed.error || !parsed.stations.length) return false;
+    state.activeScenario = key;
+    state.csvText = ds.csv;
+    state.csvStations = parsed.stations;
+    state.bnAvailableSec = ds.bnAvailableSec;
+    state.shiftDemand = ds.shiftDemand;
+    state.bnStations = parsed.stations.map(function (s) { return { name: s.name, cycleSec: s.cycleSec }; });
+    state.oee = Object.assign({}, state.oee, ds.oee);
+    if (ds.toc) state.toc = JSON.parse(JSON.stringify(ds.toc));
+    if (ds.vsm) state.vsm = JSON.parse(JSON.stringify(ds.vsm));
+    if (ds.fmea) state.fmea = JSON.parse(JSON.stringify(ds.fmea));
+    if (ds.spc) state.spc = Object.assign({}, ds.spc);
+    if (ds.forecast) state.forecast = Object.assign({}, ds.forecast);
+    if (ds.safetyStock) state.safetyStock = Object.assign({}, ds.safetyStock);
+    if (ds.damage) state.damage = Object.assign({}, ds.damage);
+    if (ds.rca) {
+      state.qualityAdv.d2 = ds.rca.d2;
+      state.qualityAdv.d3 = ds.rca.d3;
+      state.qualityAdv.d5 = ds.rca.d5;
+    }
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    persistState();
+    renderAll();
+    showToast('Loaded full scenario: ' + ds.label);
+    return true;
+  }
+
+  function updateSavePill() {
+    var pill = $('save-status-pill');
+    if (!pill) return;
+    if (state._modified) {
+      pill.textContent = 'Modified · Saved';
+      pill.classList.add('modified');
+    } else {
+      pill.textContent = 'Sample Data';
+      pill.classList.remove('modified');
     }
   }
 
-  // ===========================================================================
-  // UTILITIES
-  // ===========================================================================
+  function isDarkTheme() {
+    return document.documentElement.getAttribute('data-theme') === 'dark';
+  }
+
+  function applyTheme(theme) {
+    document.documentElement.setAttribute('data-theme', theme);
+    try {
+      if (window.localStorage) window.localStorage.setItem(THEME_KEY, theme);
+    } catch (e) {}
+    var lbl = $('theme-toggle-label');
+    if (lbl) lbl.textContent = theme === 'dark' ? 'Light Mode' : 'Dark Mode';
+    if (typeof window.Chart === 'function') {
+      window.Chart.defaults.color = theme === 'dark' ? '#cbd5e1' : '#334155';
+      window.Chart.defaults.borderColor = theme === 'dark' ? 'rgba(148,163,184,0.16)' : 'rgba(15,23,42,0.1)';
+    }
+  }
+
+  function closeSidebar() {
+    var sb = $('app-sidebar');
+    var bd = $('sidebar-backdrop');
+    if (sb) sb.classList.remove('open');
+    if (bd) bd.classList.add('hidden');
+  }
+
+  var state = loadInitialState();
+  var charts = {};
+
+  function $(id) {
+    return document.getElementById(id);
+  }
+
+  function setInputVal(id, val, force) {
+    var el = $(id);
+    if (!el) return;
+    if (!force && document.activeElement === el) return;
+    el.value = val;
+  }
 
   function escapeHtml(str) {
     return String(str == null ? '' : str)
@@ -249,2171 +358,1981 @@
       .replace(/'/g, '&#39;');
   }
 
-  function escapeCsvCell(val) {
-    const s = String(val == null ? '' : val);
-    if (/[",\r\n]/.test(s)) {
-      return '"' + s.replace(/"/g, '""') + '"';
-    }
-    return s;
-  }
-
-  function setInputValueSafe(id, val) {
-    const el = document.getElementById(id);
-    if (!el) return;
-    if (document.activeElement === el) return;
-    el.value = val === null || val === undefined ? '' : String(val);
-  }
-
   function showToast(msg) {
-    const el = document.getElementById('toast');
+    var el = $('toast');
     if (!el) return;
     el.textContent = msg;
     el.classList.remove('hidden');
-    clearTimeout(window._toastTimer);
-    window._toastTimer = setTimeout(function () {
-      el.classList.add('hidden');
-    }, 2600);
+    clearTimeout(el._t);
+    el._t = setTimeout(function () { el.classList.add('hidden'); }, 2800);
   }
 
-  // ===========================================================================
-  // SYMPTOM TRIAGE RENDERING (POWERED BY js/rules.js)
-  // ===========================================================================
-
-  let activeTriageId = null;
-  let triageAnswers = {};
-
-  function applyTriagePrefills(prefills) {
-    if (!prefills || typeof prefills !== 'object') return;
-    if (typeof prefills.bnAvailableSec === 'number' && prefills.bnAvailableSec > 0) {
-      state.bnAvailableSec = prefills.bnAvailableSec;
-    }
-    if (typeof prefills.shiftDemand === 'number' && prefills.shiftDemand > 0) {
-      state.shiftDemand = prefills.shiftDemand;
-    }
-    if (typeof prefills.rpwTaktSec === 'number' && prefills.rpwTaktSec > 0) {
-      state.rpwTaktSec = prefills.rpwTaktSec;
-    }
-    if (prefills.kanban && typeof prefills.kanban === 'object') {
-      state.kanban = Object.assign({}, state.kanban, prefills.kanban);
-    }
-    if (prefills.littlesLaw && typeof prefills.littlesLaw === 'object') {
-      state.littlesLaw = Object.assign({}, state.littlesLaw, prefills.littlesLaw);
-    }
-  }
-
-  function getTriageContext() {
-    const oeeRes = Calc.computeOEE(state.oee);
-    const bnRes = Calc.computeBottleneck({
-      availableTimeSec: state.bnAvailableSec,
-      demand: state.shiftDemand,
-      stations: state.stations
-    });
-    return { oeeRes: oeeRes, bnRes: bnRes, state: state };
-  }
-
-  function renderTriage() {
-    const container = document.getElementById('triage-symptoms');
-    container.innerHTML = Rules.TRIAGE_BRANCHES.map(function (b) {
-      const isSel = activeTriageId === b.id;
-      return `
-        <button type="button" data-triage="${escapeHtml(b.id)}" class="triage-choice ${isSel ? 'selected' : ''}">
-          <div>
-            <div class="text-xs font-semibold">${escapeHtml(b.title)}</div>
-            <div class="text-10 ${isSel ? 'text-slate-300' : 'text-slate-500'}">${escapeHtml(b.shortHint || '')}</div>
-          </div>
-          <span class="font-mono text-10 ${isSel ? 'text-slate-300' : 'text-slate-400'}">→</span>
-        </button>
-      `;
-    }).join('');
-
-    container.querySelectorAll('.triage-choice').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        activeTriageId = btn.dataset.triage;
-        triageAnswers = {};
-        renderTriage();
-        renderTriageQuestions();
-      });
-    });
-  }
-
-  function updateTriageRecommendation(branch) {
-    const routeCard = document.getElementById('triage-route-card');
-    const answeredCount = Object.keys(triageAnswers).length;
-    if (answeredCount < 1) {
-      routeCard.classList.add('hidden');
-      return;
-    }
-    const route = Rules.resolveTriageRoute(branch.id, triageAnswers, getTriageContext());
-    if (!route) {
-      routeCard.classList.add('hidden');
-      return;
-    }
-    document.getElementById('triage-method-path').textContent = route.pathLabel;
-    document.getElementById('triage-method-name').textContent = route.methodName;
-    document.getElementById('triage-route-text').textContent = route.why;
-    document.getElementById('triage-prefill-note').textContent = route.prefillSummary || '';
-    routeCard.classList.remove('hidden');
-
-    document.getElementById('triage-go-btn').onclick = function () {
-      applyTriagePrefills(route.prefills);
-      renderAll();
-      switchTab(route.targetTab);
-      showToast('Opened ' + route.methodName + '.');
-    };
-  }
-
-  function renderTriageQuestions() {
-    const box = document.getElementById('triage-questions-box');
-    const branch = Rules.TRIAGE_BRANCHES.find(function (b) { return b.id === activeTriageId; });
-    if (!branch) {
-      box.classList.add('hidden');
-      return;
-    }
-    box.classList.remove('hidden');
-    document.getElementById('triage-selected-title').textContent = branch.title;
-    document.getElementById('triage-method-path').textContent = 'Answer 2–3 quick checks';
-
-    const qList = document.getElementById('triage-questions-list');
-    qList.innerHTML = branch.questions.map(function (q, idx) {
-      const prev = triageAnswers[idx];
-      return `
-        <div class="triage-question-row">
-          <span class="text-xs text-slate-700">${idx + 1}. ${escapeHtml(q)}</span>
-          <div class="flex shrink-0 gap-2">
-            <button type="button" data-q="${idx}" data-ans="yes" class="triage-ans ${prev === 'yes' ? 'selected' : ''}">Yes</button>
-            <button type="button" data-q="${idx}" data-ans="no" class="triage-ans ${prev === 'no' ? 'selected' : ''}">No</button>
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    updateTriageRecommendation(branch);
-
-    qList.querySelectorAll('.triage-ans').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const qIdx = btn.dataset.q;
-        triageAnswers[qIdx] = btn.dataset.ans;
-        qList.querySelectorAll('.triage-ans[data-q="' + qIdx + '"]').forEach(function (b) {
-          b.classList.remove('selected');
-        });
-        btn.classList.add('selected');
-        updateTriageRecommendation(branch);
-      });
-    });
-  }
-
-  // ===========================================================================
-  // CHART INSTANCES
-  // ===========================================================================
-
-  let chartOeeTree = null;
-  let chartOeePareto = null;
-  let chartBn = null;
-  let chartRpw = null;
-  let chartToc = null;
-  let chartKb = null;
-  let chartLl = null;
-  let chartSmed = null;
-
-  function destroyChart(ch) {
-    if (ch) ch.destroy();
-  }
-
-  function createHorizontalRulePlugin(pluginId, targetValue, strokeColor) {
-    return {
-      id: pluginId,
-      afterDatasetsDraw: function (chart) {
-        if (!(targetValue > 0)) return;
-        const yScale = chart.scales && chart.scales.y;
-        const area = chart.chartArea;
-        if (!yScale || !area) return;
-        const yPx = yScale.getPixelForValue(targetValue);
-        if (yPx < area.top - 2 || yPx > area.bottom + 2) return;
-        const ctx = chart.ctx;
-        ctx.save();
-        ctx.beginPath();
-        ctx.setLineDash([6, 4]);
-        ctx.lineWidth = 2;
-        ctx.strokeStyle = strokeColor || '#2563eb';
-        ctx.moveTo(area.left, yPx);
-        ctx.lineTo(area.right, yPx);
-        ctx.stroke();
-        ctx.restore();
-      }
-    };
-  }
-
-  function buildParetoChartConfig(pareto) {
-    const hasParetoItems = pareto.items.length > 0;
-    const pLabels = hasParetoItems
-      ? pareto.items.map(function (item) { return item.reason; })
-      : ['No Unplanned Downtime'];
-    const pBars = hasParetoItems
-      ? pareto.items.map(function (item) { return Number(item.minutes.toFixed(2)); })
-      : [0];
-    const pCum = hasParetoItems
-      ? pareto.items.map(function (item) { return Number(item.cumulativePct.toFixed(1)); })
-      : [0];
-
-    return {
-      type: 'bar',
-      data: {
-        labels: pLabels,
-        datasets: [
-          {
-            type: 'bar',
-            label: 'Downtime (min)',
-            data: pBars,
-            backgroundColor: '#ef4444',
-            borderRadius: 6,
-            yAxisID: 'y'
-          },
-          {
-            type: 'line',
-            label: 'Cumulative %',
-            data: pCum,
-            borderColor: '#0f172a',
-            backgroundColor: '#0f172a',
-            borderWidth: 2,
-            tension: 0.2,
-            pointRadius: 4,
-            yAxisID: 'y1'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: {
-            type: 'linear',
-            position: 'left',
-            beginAtZero: true,
-            title: { display: true, text: 'Minutes' }
-          },
-          y1: {
-            type: 'linear',
-            position: 'right',
-            min: 0,
-            max: 100,
-            grid: { drawOnChartArea: false },
-            title: { display: true, text: 'Cumulative %' }
-          }
-        }
-      }
-    };
-  }
-
-  function isBottleneckRowResult(bnRes, idx, r) {
-    return idx === bnRes.bottleneckIndex ||
-      (bnRes.bottleneck.cycleSec > 0 && Math.abs(r.cycleSec - bnRes.bottleneck.cycleSec) < 1e-9);
-  }
-
-  function buildBottleneckChartConfig(bnRes) {
-    const bnTaktRulePlugin = createHorizontalRulePlugin('bnTaktRule', bnRes.taktSec, '#2563eb');
-    const yMax = Math.max(bnRes.taktSec, bnRes.bottleneck.cycleSec, 1);
-
-    return {
-      type: 'bar',
-      data: {
-        labels: bnRes.rows.map(function (r) { return r.name; }),
-        datasets: [
-          {
-            label: 'Station Cycle Time (s)',
-            data: bnRes.rows.map(function (r) { return Number(r.cycleSec.toFixed(2)); }),
-            backgroundColor: bnRes.rows.map(function (r, idx) {
-              return isBottleneckRowResult(bnRes, idx, r) ? '#e11d48'
-                : r.overTakt ? '#f59e0b' : '#0f172a';
-            }),
-            borderColor: bnRes.rows.map(function (r, idx) {
-              return isBottleneckRowResult(bnRes, idx, r) ? '#9f1239'
-                : r.overTakt ? '#b45309' : '#0f172a';
-            }),
-            borderWidth: bnRes.rows.map(function (r, idx) {
-              return isBottleneckRowResult(bnRes, idx, r) ? 2 : 0;
-            }),
-            borderRadius: 6
-          },
-          {
-            type: 'line',
-            label: `Takt Line (${bnRes.taktSec.toFixed(1)} s)`,
-            data: bnRes.rows.map(function () { return Number(bnRes.taktSec.toFixed(2)); }),
-            borderColor: '#2563eb',
-            backgroundColor: '#2563eb',
-            borderWidth: 0,
-            borderDash: [6, 4],
-            pointRadius: 0,
-            pointHoverRadius: 4
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          tooltip: {
-            callbacks: {
-              afterLabel: function (ctx) {
-                if (ctx.datasetIndex !== 0) return '';
-                const row = bnRes.rows[ctx.dataIndex];
-                if (!row) return '';
-                const tag = isBottleneckRowResult(bnRes, ctx.dataIndex, row) ? ' · BOTTLENECK' : '';
-                return `Util: ${row.utilPct.toFixed(1)}% · Cap: ${row.capPerShift} u${tag}`;
-              }
-            }
-          }
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            suggestedMax: Math.ceil(yMax * 1.15),
-            title: { display: true, text: 'Seconds / Unit' }
-          }
-        }
-      },
-      plugins: [bnTaktRulePlugin]
-    };
-  }
-
-  function buildRPWChartConfig(rpwRes) {
-    const maxLoad = rpwRes.stations.reduce(function (m, s) { return Math.max(m, s.load); }, 0);
-    const rpwTaktRulePlugin = createHorizontalRulePlugin('rpwTaktRule', state.rpwTaktSec, '#2563eb');
-    const rpwYMax = Math.max(state.rpwTaktSec, maxLoad, 1);
-
-    return {
-      type: 'bar',
-      data: {
-        labels: rpwRes.stations.map(function (s) { return 'St ' + s.index; }),
-        datasets: [
-          {
-            label: 'Station Load (s)',
-            data: rpwRes.stations.map(function (s) { return s.load; }),
-            backgroundColor: rpwRes.stations.map(function (s) { return s.overTakt ? '#e11d48' : '#0f172a'; }),
-            borderRadius: 6
-          },
-          {
-            type: 'line',
-            label: `Takt (${state.rpwTaktSec}s)`,
-            data: rpwRes.stations.map(function () { return state.rpwTaktSec; }),
-            borderColor: '#2563eb',
-            backgroundColor: '#2563eb',
-            borderWidth: 0,
-            borderDash: [6, 4],
-            pointRadius: 0,
-            pointHoverRadius: 4
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: {
-          tooltip: {
-            callbacks: {
-              afterLabel: function (ctx) {
-                if (ctx.datasetIndex !== 0) return '';
-                const st = rpwRes.stations[ctx.dataIndex];
-                if (!st) return '';
-                const taskList = st.tasks.map(function (t) { return t.id; }).join(', ');
-                return `Tasks: ${taskList} · Idle: ${st.idle}s`;
-              }
-            }
-          }
-        },
-        scales: {
-          y: {
-            beginAtZero: true,
-            suggestedMax: Math.ceil(rpwYMax * 1.15),
-            title: { display: true, text: 'Seconds' }
-          }
-        }
-      },
-      plugins: [rpwTaktRulePlugin]
-    };
-  }
-
-  function renderOffscreenChartDataUrl(chartConfig) {
+  function renderChart(key, canvasId, config) {
+    if (typeof window.Chart !== 'function') return;
+    var canvas = $(canvasId);
+    if (!canvas) return;
     try {
-      const canvas = document.createElement('canvas');
-      canvas.width = 420;
-      canvas.height = 190;
-      const ctx = canvas.getContext('2d');
-      if (!ctx) return '';
-      const cfg = {
-        type: chartConfig.type,
-        data: chartConfig.data,
-        options: Object.assign({}, chartConfig.options || {}, {
-          responsive: false,
+      if (charts[key]) {
+        charts[key].destroy();
+      }
+      charts[key] = new window.Chart(canvas.getContext('2d'), config);
+    } catch (err) {
+      console.error('Chart render error (' + key + '):', err);
+    }
+  }
+
+  function switchTab(tabId) {
+    state.activeTab = tabId;
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.classList.toggle('active', btn.dataset.tab === tabId);
+    });
+    document.querySelectorAll('.tab-panel').forEach(function (panel) {
+      panel.classList.toggle('hidden', panel.id !== 'tab-' + tabId);
+    });
+    var titleEl = $('active-module-title');
+    if (titleEl && TAB_TITLES[tabId]) titleEl.textContent = TAB_TITLES[tabId];
+    closeSidebar();
+    renderAll();
+  }
+
+  // -------------------------------------------------------------------------
+  // Renderers
+  // -------------------------------------------------------------------------
+  function renderTopKpis(oeeRes, bnRes, rpwRes, tocRes) {
+    $('kpi-oee').textContent = (oeeRes.OEE * 100).toFixed(1) + '%';
+    $('kpi-oee-sub').textContent = 'A ' + (oeeRes.A * 100).toFixed(1) + '% · P ' + (oeeRes.P * 100).toFixed(1) + '% · Q ' + (oeeRes.Q * 100).toFixed(1) + '%';
+
+    if (bnRes.valid && bnRes.bottleneck) {
+      if (bnRes.isAllTied && !bnRes.isOverTakt) {
+        $('kpi-bn').textContent = 'Balanced (' + bnRes.tiedCount + ' tied)';
+        $('kpi-bn').className = 'kpi-value-sm truncate text-emerald-700';
+      } else if (!bnRes.isOverTakt) {
+        $('kpi-bn').textContent = bnRes.bottleneck.name + ' (Pacing)';
+        $('kpi-bn').className = 'kpi-value-sm truncate text-amber-700';
+      } else {
+        $('kpi-bn').textContent = bnRes.bottleneck.name;
+        $('kpi-bn').className = 'kpi-value-sm truncate text-rose-700';
+      }
+      $('kpi-bn-sub').textContent = bnRes.bottleneck.cycleSec + 's CT · ' + bnRes.bottleneck.utilPct.toFixed(1) + '% Util';
+    }
+    if (rpwRes.valid) {
+      $('kpi-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
+      $('kpi-eff-sub').textContent = 'Delay ' + (rpwRes.balanceDelay * 100).toFixed(1) + '% · ' + rpwRes.nActual + ' stations';
+    }
+    $('kpi-toc').textContent = '$' + Math.round(tocRes.trapDiff).toLocaleString();
+    $('kpi-toc-sub').textContent = 'TOC $' + Math.round(tocRes.optimal.totalT).toLocaleString() + ' vs $' + Math.round(tocRes.marginTrap.totalT).toLocaleString();
+  }
+
+  var SYMPTOM_META = {
+    output: {
+      tint: 'tint-output',
+      color: '#e11d48',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 18 13.5 8.5 8.5 13.5 1 6"/><polyline points="17 18 23 18 23 12"/></svg>'
+    },
+    wip: {
+      tint: 'tint-wip',
+      color: '#d97706',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>'
+    },
+    stops: {
+      tint: 'tint-stops',
+      color: '#ea580c',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>'
+    },
+    scrap: {
+      tint: 'tint-scrap',
+      color: '#9333ea',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/><line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/></svg>'
+    },
+    changeover: {
+      tint: 'tint-changeover',
+      color: '#2563eb',
+      icon: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/></svg>'
+    }
+  };
+
+  function renderHeroDashboard(oeeRes, bnRes, findings) {
+    var headline = $('hero-headline');
+    var fixBtn = $('hero-fix-btn');
+    var dot = $('hero-status-dot');
+    var top = findings && findings[0];
+
+    if (headline && fixBtn && dot) {
+      if (top) {
+        headline.textContent = top.title + ' — ' + top.gain + '.';
+        fixBtn.dataset.targetTab = top.targetTab;
+        fixBtn.textContent = 'Fix in ' + (TAB_TITLES[top.targetTab] || 'Module') + ' →';
+        dot.className = 'status-dot ' + (top.severity === 'CRITICAL' ? 'critical' : (top.severity === 'HIGH' ? 'high' : 'moderate'));
+      } else {
+        headline.textContent = 'Line is operating within healthy targets across all modules.';
+        fixBtn.dataset.targetTab = 'oee';
+        fixBtn.textContent = 'Inspect OEE →';
+        dot.className = 'status-dot moderate';
+      }
+    }
+
+    // Animated OEE Radial Donut Gauge + A/P/Q mini bars
+    var gaugeBox = $('hero-oee-gauge');
+    if (gaugeBox) {
+      var dark = isDarkTheme();
+      var oeePct = Math.max(0, Math.min(100, oeeRes.OEE * 100));
+      var r = 34;
+      var circ = 2 * Math.PI * r;
+      var offset = circ * (1 - oeePct / 100);
+      var ringColor = oeePct >= 85 ? '#10b981' : (oeePct >= 65 ? '#f59e0b' : '#e11d48');
+      var trackCol = dark ? '#1e293b' : '#e2e8f0';
+      var textCol = dark ? '#f8fafc' : '#0f172a';
+      var mutedCol = dark ? '#94a3b8' : '#64748b';
+
+      var pillars = [
+        { k: 'Avail', v: oeeRes.A * 100, c: oeeRes.A < 0.85 ? '#e11d48' : '#10b981' },
+        { k: 'Perf', v: oeeRes.P * 100, c: oeeRes.P < 0.85 ? '#f59e0b' : '#10b981' },
+        { k: 'Qual', v: oeeRes.Q * 100, c: oeeRes.Q < 0.95 ? '#9333ea' : '#10b981' }
+      ];
+
+      gaugeBox.innerHTML =
+        '<svg width="84" height="84" viewBox="0 0 84 84" class="shrink-0">' +
+        '<circle cx="42" cy="42" r="' + r + '" fill="none" stroke="' + trackCol + '" stroke-width="7"/>' +
+        '<circle class="gauge-ring-progress" cx="42" cy="42" r="' + r + '" fill="none" stroke="' + ringColor + '" stroke-width="7" stroke-linecap="round" stroke-dasharray="' + circ.toFixed(1) + '" stroke-dashoffset="' + offset.toFixed(1) + '" transform="rotate(-90 42 42)"/>' +
+        '<text x="42" y="40" text-anchor="middle" font-family="monospace" font-size="14" font-weight="800" fill="' + textCol + '">' + oeePct.toFixed(1) + '%</text>' +
+        '<text x="42" y="53" text-anchor="middle" font-size="9" font-weight="700" fill="' + mutedCol + '">LINE OEE</text>' +
+        '</svg>' +
+        '<div class="flex-1 space-y-1-5">' +
+        pillars.map(function (p) {
+          var w = Math.max(4, Math.min(100, p.v));
+          return '<div><div class="flex justify-between text-10 font-mono"><span>' + p.k + '</span><strong>' + p.v.toFixed(1) + '%</strong></div>' +
+            '<div style="height:5px;border-radius:3px;background:' + trackCol + ';overflow:hidden;margin-top:2px;">' +
+            '<div style="height:100%;width:' + w.toFixed(0) + '%;background:' + p.c + ';transition:width 0.5s ease;"></div></div></div>';
+        }).join('') +
+        '</div>';
+    }
+
+    // Animated Mini Production Line SVG on Main Dashboard
+    var lineBox = $('hero-line-svg');
+    if (lineBox && bnRes && bnRes.valid) {
+      var dark2 = isDarkTheme();
+      var sts = bnRes.stations;
+      var cardW = 116;
+      var gap = 30;
+      var padX = 14;
+      var w = Math.max(520, padX * 2 + sts.length * cardW + Math.max(0, sts.length - 1) * gap);
+      var h = 92;
+      var textCol2 = dark2 ? '#f1f5f9' : '#0f172a';
+      var mutedCol2 = dark2 ? '#94a3b8' : '#64748b';
+
+      var svg = ['<svg viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">'];
+      sts.forEach(function (st, i) {
+        var x = padX + i * (cardW + gap);
+        var y = 14;
+        var isBn = st.isBottleneck;
+        var fill = isBn ? (dark2 ? 'rgba(225,29,72,0.18)' : 'rgba(225,29,72,0.08)') : (dark2 ? '#111827' : '#ffffff');
+        var stroke = isBn ? '#e11d48' : (st.utilPct > 100 ? '#d97706' : (dark2 ? '#334155' : '#cbd5e1'));
+        var lbl = st.name.length > 13 ? st.name.slice(0, 12) + '…' : st.name;
+
+        if (isBn) {
+          svg.push('<rect class="svg-pulse-beacon" x="' + (x - 3) + '" y="' + (y - 3) + '" width="' + (cardW + 6) + '" height="68" rx="10" fill="none" stroke="#e11d48" stroke-width="2"/>');
+        }
+        svg.push('<rect x="' + x + '" y="' + y + '" width="' + cardW + '" height="62" rx="8" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (isBn ? 1.8 : 1.2) + '"/>');
+        svg.push('<text x="' + (x + 10) + '" y="' + (y + 20) + '" font-size="10.5" font-weight="700" fill="' + textCol2 + '">' + escapeHtml(lbl) + '</text>');
+        svg.push('<text x="' + (x + 10) + '" y="' + (y + 39) + '" font-family="monospace" font-size="11.5" font-weight="700" fill="' + (isBn ? '#e11d48' : '#10b981') + '">' + st.cycleSec + 's</text>');
+        svg.push('<text x="' + (x + cardW - 10) + '" y="' + (y + 39) + '" text-anchor="end" font-family="monospace" font-size="10" fill="' + mutedCol2 + '">' + st.utilPct.toFixed(0) + '%</text>');
+        svg.push('<text x="' + (x + 10) + '" y="' + (y + 54) + '" font-family="monospace" font-size="8.5" font-weight="700" fill="' + (isBn ? '#e11d48' : mutedCol2) + '">' + (isBn ? '● BOTTLENECK' : ('Takt ' + bnRes.taktSec.toFixed(0) + 's')) + '</text>');
+
+        if (i < sts.length - 1) {
+          var nextIsBn = sts[i + 1].isBottleneck;
+          var ax1 = x + cardW + 3;
+          var ax2 = x + cardW + gap - 5;
+          var lineCol = nextIsBn ? '#e11d48' : '#10b981';
+          svg.push('<line class="svg-flow-line" x1="' + ax1 + '" y1="45" x2="' + ax2 + '" y2="45" stroke="' + lineCol + '" stroke-width="2"/>');
+          svg.push('<polygon points="' + ax2 + ',41 ' + (ax2 + 5) + ',45 ' + ax2 + ',49" fill="' + lineCol + '"/>');
+          if (nextIsBn) {
+            var mid = (ax1 + ax2) / 2;
+            svg.push('<polygon points="' + mid + ',18 ' + (mid - 8) + ',32 ' + (mid + 8) + ',32" fill="rgba(245,158,11,0.22)" stroke="#d97706" stroke-width="1.3"/>');
+            svg.push('<text x="' + mid + '" y="30" text-anchor="middle" font-size="8.5" font-weight="800" fill="#d97706">!</text>');
+          }
+        }
+      });
+      svg.push('</svg>');
+      lineBox.innerHTML = svg.join('');
+    }
+  }
+
+  function renderTriage(oeeRes, bnRes, rpwRes, tocRes) {
+    var symBox = $('triage-symptoms');
+    symBox.innerHTML = Rules.SYMPTOMS.map(function (s) {
+      var meta = SYMPTOM_META[s.id] || { tint: '', color: '#64748b', icon: '' };
+      var sel = state.selectedSymptom === s.id ? ' selected' : '';
+      return '<button type="button" class="triage-choice ' + meta.tint + sel + '" data-symptom="' + s.id + '">' +
+        '<div class="flex items-center gap-3">' +
+        '<span class="triage-icon-badge" style="color:' + (sel ? '#34d399' : meta.color) + ';">' + meta.icon + '</span>' +
+        '<div><div class="text-xs font-bold">' + escapeHtml(s.title) + '</div>' +
+        '<div class="text-11 ' + (sel ? 'text-slate-300' : 'text-slate-500') + '">' + escapeHtml(s.subtitle) + '</div></div></div>' +
+        '<span class="font-mono text-11">→</span></button>';
+    }).join('');
+
+    var qBox = $('triage-questions-box');
+    var routeCard = $('triage-route-card');
+    if (!state.selectedSymptom) {
+      qBox.classList.add('hidden');
+    } else {
+      var sym = Rules.SYMPTOMS.find(function (s) { return s.id === state.selectedSymptom; });
+      qBox.classList.remove('hidden');
+      $('triage-selected-title').textContent = sym.title;
+      $('triage-method-path').textContent = '3 checks';
+
+      $('triage-questions-list').innerHTML = sym.questions.map(function (q, idx) {
+        var cur = state.triageAnswers[idx];
+        return '<div class="triage-question-row"><span class="text-xs text-slate-800">' + escapeHtml(q) + '</span>' +
+          '<div class="flex gap-1 shrink-0">' +
+          '<button type="button" class="triage-ans' + (cur === 'yes' ? ' selected' : '') + '" data-qidx="' + idx + '" data-ans="yes">Yes</button>' +
+          '<button type="button" class="triage-ans' + (cur === 'no' ? ' selected' : '') + '" data-qidx="' + idx + '" data-ans="no">No</button>' +
+          '</div></div>';
+      }).join('');
+
+      var route = Rules.resolveTriageRoute(state.selectedSymptom, state.triageAnswers, {
+        state: state,
+        oeeRes: oeeRes,
+        bnRes: bnRes
+      });
+      if (route && Object.keys(state.triageAnswers).length > 0) {
+        routeCard.classList.remove('hidden');
+        $('triage-method-name').textContent = route.methodName;
+        $('triage-route-text').textContent = route.reason;
+        $('triage-prefill-note').textContent = route.prefillNote;
+        $('triage-go-btn').dataset.targetTab = route.targetTab;
+      } else {
+        routeCard.classList.add('hidden');
+      }
+    }
+
+    var findings = Rules.generateDiagnosisFindings({
+      oeeInput: state.oee,
+      oeeRes: oeeRes,
+      bnRes: bnRes,
+      rpwRes: rpwRes,
+      tocRes: tocRes,
+      shiftDemand: state.shiftDemand,
+      rpwTaktSec: state.rpwTaktSec
+    });
+
+    renderHeroDashboard(oeeRes, bnRes, findings);
+
+    $('diagnosis-list').innerHTML = findings.map(function (f, idx) {
+      var isCrit = f.severity === 'CRITICAL';
+      var isHigh = f.severity === 'HIGH';
+      var badgeCls = isCrit ? 'badge-critical' : (isHigh ? 'badge-high-amber' : 'badge-moderate');
+      var cardTint = isCrit ? 'sev-critical' : (isHigh ? 'sev-high' : 'sev-moderate');
+      var dotCls = isCrit ? 'critical' : (isHigh ? 'high' : 'moderate');
+      return '<article class="finding-card ' + cardTint + '">' +
+        '<div class="flex flex-wrap items-center justify-between gap-2">' +
+        '<div class="flex items-center gap-2"><span class="status-dot ' + dotCls + '"></span>' +
+        '<span class="pill-dark">#' + (idx + 1) + '</span>' +
+        '<span class="badge ' + badgeCls + '">' + escapeHtml(f.severity) + '</span>' +
+        '<h3 class="text-sm font-bold text-slate-900">' + escapeHtml(f.title) + '</h3></div>' +
+        '<button type="button" class="link-blue" data-jump-tab="' + f.targetTab + '">Fix in module →</button></div>' +
+        '<div class="mt-2 grid grid-cols-1 sm-grid-cols-2 gap-2 text-xs">' +
+        '<div class="finding-cell"><strong>Evidence:</strong> ' + escapeHtml(f.evidence) + '</div>' +
+        '<div class="finding-cell"><strong>What&#39;s happening:</strong> ' + escapeHtml(f.whatsHappening) + '</div>' +
+        '<div class="finding-cell"><strong>Do next:</strong> ' + escapeHtml(f.doNext) + '</div>' +
+        '<div class="finding-cell-gain"><strong>Estimated gain:</strong> ' + escapeHtml(f.gain) + '<br/><span class="text-11 text-slate-600"><strong>Avoid:</strong> ' + escapeHtml(f.doNot) + '</span></div>' +
+        '</div></article>';
+    }).join('');
+  }
+
+  function renderOEE(oeeRes) {
+    setInputVal('oee-shift', state.oee.shiftMin);
+    setInputVal('oee-planned-stop', state.oee.plannedStopMin);
+    setInputVal('oee-breakdown', state.oee.breakdownMin);
+    if ($('oee-breakdown-range')) setInputVal('oee-breakdown-range', Math.min(180, state.oee.breakdownMin));
+    setInputVal('oee-changeover', state.oee.changeoverMin);
+    setInputVal('oee-ideal-ct', state.oee.idealCycleMin);
+    setInputVal('oee-total-units', state.oee.totalUnits);
+    setInputVal('oee-defects', state.oee.defects);
+    setInputVal('oee-minor-stops', state.oee.minorStopsMin);
+    setInputVal('oee-reduced-speed', state.oee.reducedSpeedMin);
+    setInputVal('oee-startup-rejects', state.oee.startupRejects);
+    setInputVal('oee-production-rejects', state.oee.productionRejects);
+
+    $('oee-val-a').textContent = (oeeRes.A * 100).toFixed(1) + '%';
+    $('oee-val-p').textContent = (oeeRes.P * 100).toFixed(1) + '%';
+    $('oee-val-q').textContent = (oeeRes.Q * 100).toFixed(1) + '%';
+    $('oee-val-total').textContent = (oeeRes.OEE * 100).toFixed(1) + '%';
+
+    $('oee-math-a').textContent = 'Planned = ' + state.oee.shiftMin + ' - ' + state.oee.plannedStopMin + ' = ' + oeeRes.plannedTime + 'm\nRun = ' + oeeRes.plannedTime + ' - (' + state.oee.breakdownMin + ' + ' + state.oee.changeoverMin + ') = ' + oeeRes.runTime + 'm\nA = ' + oeeRes.runTime + ' / ' + oeeRes.plannedTime + ' = ' + (oeeRes.A * 100).toFixed(2) + '%';
+    $('oee-math-p').textContent = 'NetRun = ' + state.oee.idealCycleMin + ' × ' + state.oee.totalUnits + ' = ' + oeeRes.netRunTime.toFixed(1) + 'm\nP = ' + oeeRes.netRunTime.toFixed(1) + ' / ' + oeeRes.runTime + ' = ' + (oeeRes.P * 100).toFixed(2) + '%';
+    $('oee-math-q').textContent = 'Good = ' + state.oee.totalUnits + ' - ' + state.oee.defects + ' = ' + oeeRes.goodUnits + '\nQ = ' + oeeRes.goodUnits + ' / ' + state.oee.totalUnits + ' = ' + (oeeRes.Q * 100).toFixed(2) + '%';
+    $('oee-math-total').textContent = 'OEE = A × P × Q\n= ' + oeeRes.A.toFixed(4) + ' × ' + oeeRes.P.toFixed(4) + ' × ' + oeeRes.Q.toFixed(4) + '\n= ' + (oeeRes.OEE * 100).toFixed(2) + '%';
+
+    $('oee-recovery-note').textContent = 'Cutting breakdowns by 50% recovers ' + oeeRes.recovery.recoveredMin.toFixed(1) + ' min -> OEE rises to ' + (oeeRes.recovery.newOEE * 100).toFixed(1) + '% (+' + oeeRes.recovery.extraGoodUnits.toFixed(1) + ' good units/shift).';
+    $('oee-math-recovery').textContent = 'Recovered = 0.5 × ' + state.oee.breakdownMin + ' = ' + oeeRes.recovery.recoveredMin.toFixed(1) + 'm\nNew A = ' + (oeeRes.recovery.newA * 100).toFixed(2) + '% -> New OEE = ' + (oeeRes.recovery.newOEE * 100).toFixed(2) + '%';
+
+    var six = oeeRes.sixBigLosses;
+    var tiles = [
+      ['1. Breakdowns', six.breakdownsMin],
+      ['2. Changeovers', six.changeoversMin],
+      ['3. Minor Stops', six.minorStopsMin],
+      ['4. Reduced Speed', six.reducedSpeedMin],
+      ['5. Prod Rejects', six.productionRejectsMin],
+      ['6. Startup Rejects', six.startupRejectsMin]
+    ];
+    $('oee-six-losses-grid').innerHTML = tiles.map(function (t) {
+      return '<div class="loss-tile"><div class="loss-tile-label">' + t[0] + '</div><div class="loss-tile-val">' + t[1].toFixed(1) + ' m</div></div>';
+    }).join('');
+    $('oee-math-six-losses').textContent = 'Fully Productive = ' + oeeRes.fullyProdTime.toFixed(1) + 'm | Planned = ' + oeeRes.plannedTime.toFixed(1) + 'm | Total Loss = ' + (oeeRes.plannedTime - oeeRes.fullyProdTime).toFixed(1) + 'm';
+
+    var pareto = Calc.computeDowntimePareto(state.csvStations, state.oee);
+    $('oee-math-pareto').textContent = pareto.items.map(function (it, idx) {
+      return (idx + 1) + '. ' + it.reason + ': ' + it.minutes.toFixed(1) + 'm (' + it.pct.toFixed(1) + '%, cum ' + it.cumPct.toFixed(1) + '%)';
+    }).join('\n') || 'No active downtime reasons.';
+
+    if (state.activeTab === 'oee') {
+      renderChart('oeeTree', 'chart-oee-tree', {
+        type: 'bar',
+        data: {
+          labels: ['Planned Time', 'Run Time (A)', 'Net Run (P)', 'Fully Productive (OEE)'],
+          datasets: [{
+            label: 'Minutes per Shift',
+            data: [oeeRes.plannedTime, oeeRes.runTime, oeeRes.netRunTime, oeeRes.fullyProdTime],
+            backgroundColor: ['#475569', '#2563eb', '#d97706', '#10b981'],
+            borderRadius: 6
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
           maintainAspectRatio: false,
-          animation: false,
-          devicePixelRatio: 2
-        }),
-        plugins: chartConfig.plugins || []
-      };
-      const ch = new Chart(ctx, cfg);
-      const dataUrl = ch.toBase64Image('image/png', 1);
-      ch.destroy();
-      return dataUrl;
-    } catch (e) {
+          animation: { duration: 480, easing: 'easeOutQuart' },
+          plugins: { legend: { display: false } },
+          scales: { x: { beginAtZero: true, title: { display: true, text: 'Minutes' } } }
+        }
+      });
+
+      renderChart('oeePareto', 'chart-oee-pareto', {
+        type: 'bar',
+        data: {
+          labels: pareto.items.map(function (it) { return it.reason.length > 22 ? it.reason.slice(0, 21) + '…' : it.reason; }),
+          datasets: [
+            {
+              label: 'Downtime (min)',
+              data: pareto.items.map(function (it) { return it.minutes; }),
+              backgroundColor: 'rgba(225, 29, 72, 0.82)',
+              borderRadius: 6,
+              yAxisID: 'y'
+            },
+            {
+              type: 'line',
+              label: 'Cumulative %',
+              data: pareto.items.map(function (it) { return Number(it.cumPct.toFixed(1)); }),
+              borderColor: '#f59e0b',
+              backgroundColor: '#f59e0b',
+              tension: 0.25,
+              borderWidth: 2.5,
+              pointRadius: 4,
+              yAxisID: 'y1'
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 480, easing: 'easeOutQuart' },
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: 'Minutes' } },
+            y1: { beginAtZero: true, max: 100, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: 'Cum %' } }
+          }
+        }
+      });
+    }
+  }
+
+  function renderBottleneckSvg(bnRes) {
+    var box = $('bn-svg-flow');
+    if (!box || !bnRes || !bnRes.valid) return;
+    var dark = isDarkTheme();
+    var stList = bnRes.stations;
+    var cardW = 132;
+    var gap = 28;
+    var padX = 16;
+    var w = Math.max(560, padX * 2 + stList.length * cardW + Math.max(0, stList.length - 1) * gap);
+    var h = 104;
+    var textCol = dark ? '#f1f5f9' : '#0f172a';
+    var mutedCol = dark ? '#94a3b8' : '#64748b';
+    var baseFill = dark ? '#1e293b' : '#f8fafc';
+    var baseStroke = dark ? '#334155' : '#cbd5e1';
+
+    var parts = ['<svg viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">'];
+    stList.forEach(function (st, i) {
+      var x = padX + i * (cardW + gap);
+      var y = 12;
+      var isCrisis = st.isOverTakt && st.isAtMax;
+      var isPacing = !st.isOverTakt && st.isAtMax && !bnRes.isAllTied;
+      var fill = isCrisis ? (dark ? 'rgba(225,29,72,0.22)' : '#fff1f2') : (isPacing ? (dark ? 'rgba(245,158,11,0.16)' : '#fffbeb') : baseFill);
+      var stroke = isCrisis ? '#e11d48' : (isPacing ? '#d97706' : (st.isOverTakt ? '#d97706' : baseStroke));
+      var barW = Math.min(100, Math.max(8, st.utilPct)) * 1.08;
+      var barCol = isCrisis ? '#e11d48' : (isPacing || st.isOverTakt ? '#f59e0b' : '#10b981');
+      var label = st.name.length > 15 ? st.name.slice(0, 14) + '…' : st.name;
+
+      parts.push('<rect x="' + x + '" y="' + y + '" width="' + cardW + '" height="78" rx="8" fill="' + fill + '" stroke="' + stroke + '" stroke-width="' + (st.isBottleneck ? 2 : 1.2) + '"/>');
+      parts.push('<text x="' + (x + 10) + '" y="' + (y + 20) + '" font-size="11" font-weight="700" fill="' + textCol + '">' + escapeHtml(label) + '</text>');
+      parts.push('<text x="' + (x + 10) + '" y="' + (y + 39) + '" font-family="monospace" font-size="12" font-weight="700" fill="' + (st.isBottleneck ? '#e11d48' : textCol) + '">' + st.cycleSec + 's CT</text>');
+      parts.push('<text x="' + (x + cardW - 10) + '" y="' + (y + 39) + '" text-anchor="end" font-family="monospace" font-size="10" fill="' + mutedCol + '">' + st.utilPct.toFixed(0) + '%</text>');
+      parts.push('<rect x="' + (x + 10) + '" y="' + (y + 52) + '" width="112" height="7" rx="3.5" fill="' + (dark ? '#0f172a' : '#e2e8f0') + '"/>');
+      parts.push('<rect x="' + (x + 10) + '" y="' + (y + 52) + '" width="' + Math.min(112, barW).toFixed(1) + '" height="7" rx="3.5" fill="' + barCol + '"/>');
+      parts.push('<text x="' + (x + 10) + '" y="' + (y + 71) + '" font-family="monospace" font-size="9.5" fill="' + mutedCol + '">' + (isCrisis ? 'BOTTLENECK' : (isPacing ? 'PACING · ' + st.capacity + ' u' : ('Cap ' + st.capacity + ' u'))) + '</text>');
+
+      if (i < stList.length - 1) {
+        var ax1 = x + cardW + 4;
+        var ax2 = x + cardW + gap - 6;
+        parts.push('<line class="svg-flow-line" x1="' + ax1 + '" y1="51" x2="' + ax2 + '" y2="51" stroke="' + (st.isBottleneck ? '#e11d48' : '#10b981') + '" stroke-width="2"/>');
+        parts.push('<polygon points="' + ax2 + ',47 ' + (ax2 + 6) + ',51 ' + ax2 + ',55" fill="' + mutedCol + '"/>');
+      }
+    });
+    parts.push('</svg>');
+    box.innerHTML = parts.join('');
+  }
+
+  function renderVsmSvg(vsm) {
+    var box = $('vsm-svg-map');
+    if (!box || !vsm || !vsm.valid) return;
+    var dark = isDarkTheme();
+    var stages = vsm.stages;
+    var fut = vsm.futureState;
+    var stepW = 148;
+    var padX = 16;
+    var w = Math.max(620, padX * 2 + stages.length * stepW);
+    var h = 148;
+    var textCol = dark ? '#f1f5f9' : '#0f172a';
+    var mutedCol = dark ? '#94a3b8' : '#64748b';
+    var boxFill = dark ? '#1e293b' : '#f8fafc';
+    var boxStroke = dark ? '#334155' : '#cbd5e1';
+
+    var parts = ['<svg viewBox="0 0 ' + w + ' ' + h + '" xmlns="http://www.w3.org/2000/svg">'];
+    var timeline = [];
+    stages.forEach(function (st, i) {
+      var x = padX + i * stepW;
+      var isTarget = i === fut.targetStageIndex;
+      var triCol = isTarget ? '#10b981' : '#f59e0b';
+      var triFill = isTarget ? 'rgba(16,185,129,0.2)' : 'rgba(245,158,11,0.16)';
+
+      // Inventory Triangle (upstream WIP)
+      var tx = x + 22;
+      parts.push('<polygon points="' + tx + ',18 ' + (tx - 16) + ',46 ' + (tx + 16) + ',46" fill="' + triFill + '" stroke="' + triCol + '" stroke-width="1.6"/>');
+      parts.push('<text x="' + tx + '" y="41" text-anchor="middle" font-family="monospace" font-size="10" font-weight="700" fill="' + triCol + '">I</text>');
+      parts.push('<text x="' + tx + '" y="59" text-anchor="middle" font-family="monospace" font-size="9.5" font-weight="700" fill="' + (isTarget ? '#10b981' : textCol) + '">' + st.wipUnits + 'u</text>');
+      parts.push('<text x="' + tx + '" y="71" text-anchor="middle" font-family="monospace" font-size="9" fill="' + mutedCol + '">' + (isTarget ? ('→' + fut.laneUnits.toFixed(0) + 'u FIFO') : (st.daysOfSupply.toFixed(1) + 'd')) + '</text>');
+
+      // Process Box
+      var bx = x + 52;
+      var bw = 88;
+      var lbl = st.name.length > 11 ? st.name.slice(0, 10) + '…' : st.name;
+      parts.push('<rect x="' + bx + '" y="16" width="' + bw + '" height="54" rx="6" fill="' + boxFill + '" stroke="' + (isTarget ? '#10b981' : boxStroke) + '" stroke-width="' + (isTarget ? 1.8 : 1.2) + '"/>');
+      parts.push('<text x="' + (bx + bw / 2) + '" y="36" text-anchor="middle" font-size="10.5" font-weight="700" fill="' + textCol + '">' + escapeHtml(lbl) + '</text>');
+      parts.push('<text x="' + (bx + bw / 2) + '" y="55" text-anchor="middle" font-family="monospace" font-size="10" fill="#10b981">VA ' + st.vaCycleSec + 's</text>');
+
+      // Sawtooth timeline segment (high = wait days, low = VA seconds)
+      timeline.push((x + 4) + ',102 ' + (bx) + ',102 ' + (bx) + ',124 ' + (bx + bw) + ',124 ' + (bx + bw) + ',102');
+      parts.push('<text x="' + (x + 26) + '" y="97" text-anchor="middle" font-family="monospace" font-size="9" fill="' + mutedCol + '">' + st.daysOfSupply.toFixed(1) + 'd</text>');
+      parts.push('<text x="' + (bx + bw / 2) + '" y="138" text-anchor="middle" font-family="monospace" font-size="9" fill="#10b981">' + st.vaCycleSec + 's</text>');
+    });
+    parts.push('<polyline points="' + timeline.join(' ') + '" fill="none" stroke="' + (dark ? '#64748b' : '#475569') + '" stroke-width="1.6"/>');
+    parts.push('</svg>');
+    box.innerHTML = parts.join('');
+    var badge = $('vsm-svg-badge');
+    if (badge) badge.textContent = 'PCE ' + vsm.currentPcePct.toFixed(4) + '% → ' + fut.futurePcePct.toFixed(4) + '%';
+  }
+
+  function renderBottleneck(bnRes) {
+    setInputVal('bn-available-sec', state.bnAvailableSec);
+    setInputVal('bn-demand', state.shiftDemand);
+    if ($('bn-demand-range')) setInputVal('bn-demand-range', Math.min(1000, Math.max(100, state.shiftDemand)));
+
+    $('bn-station-tbody').innerHTML = bnRes.stations.map(function (st, idx) {
+      var isCrisis = st.isOverTakt && st.isAtMax;
+      var rowCls = isCrisis ? ' class="row-bottleneck"' : '';
+      var badgeCls = st.status === 'BOTTLENECK' ? 'badge-bn' : (st.status === 'OVER TAKT' || st.status === 'PACING' || st.status === 'PACING (TIE)' ? 'badge-over-takt' : 'badge-ok');
+      var badge = '<span class="badge ' + badgeCls + '">' + escapeHtml(st.status) + '</span>';
+      return '<tr' + rowCls + '><td><input type="text" class="input-sm w-32 bn-st-name" data-idx="' + idx + '" value="' + escapeHtml(st.name) + '" /></td>' +
+        '<td><input type="number" min="1" step="1" class="input-sm w-16 bn-st-ct" data-idx="' + idx + '" value="' + st.cycleSec + '" /></td>' +
+        '<td class="font-mono">' + st.utilPct.toFixed(1) + '%</td>' +
+        '<td class="font-mono">' + st.capacity + '</td>' +
+        '<td>' + badge + '</td>' +
+        '<td><button type="button" class="rpw-del-btn bn-st-del" data-idx="' + idx + '" title="Remove">×</button></td></tr>';
+    }).join('');
+
+    if (bnRes.valid && bnRes.bottleneck) {
+      $('bn-val-takt').textContent = bnRes.taktSec.toFixed(1) + ' s';
+      $('bn-val-takt-sub').textContent = state.bnAvailableSec + ' / ' + state.shiftDemand;
+      if (bnRes.isAllTied && !bnRes.isOverTakt) {
+        $('bn-val-station').textContent = 'Balanced (' + bnRes.tiedCount + '-way tie)';
+        $('bn-val-station').className = 'kpi-value-sm truncate text-emerald-700';
+      } else if (!bnRes.isOverTakt) {
+        $('bn-val-station').textContent = bnRes.bottleneck.name + ' (Pacing)';
+        $('bn-val-station').className = 'kpi-value-sm truncate text-amber-700';
+      } else {
+        $('bn-val-station').textContent = bnRes.bottleneck.name;
+        $('bn-val-station').className = 'kpi-value-sm truncate text-rose-700';
+      }
+      $('bn-val-station-ct').textContent = bnRes.bottleneck.cycleSec + ' s/unit';
+      $('bn-val-util').textContent = bnRes.bottleneck.utilPct.toFixed(1) + '%';
+      $('bn-val-cap').textContent = bnRes.shiftCapacity + ' u';
+      $('bn-val-gap').textContent = bnRes.capacityGap > 0 ? ('Gap: -' + bnRes.capacityGap + ' u') : ('Surplus: +' + Math.abs(bnRes.capacityGap) + ' u');
+      $('bn-math-panel').textContent =
+        'Takt = ' + state.bnAvailableSec + ' / ' + state.shiftDemand + ' = ' + bnRes.taktSec.toFixed(2) + ' s/unit\n' +
+        'Bottleneck = ' + bnRes.bottleneck.name + ' (' + bnRes.bottleneck.cycleSec + ' s) -> Util = ' + bnRes.bottleneck.utilPct.toFixed(2) + '%\n' +
+        'Shift Capacity = floor(' + state.bnAvailableSec + ' / ' + bnRes.bottleneck.cycleSec + ') = ' + bnRes.shiftCapacity + ' units\n' +
+        'Capacity Gap = ' + state.shiftDemand + ' - ' + bnRes.shiftCapacity + ' = ' + bnRes.capacityGap + ' units';
+
+      renderBottleneckSvg(bnRes);
+      if (state.activeTab === 'bottleneck') {
+        renderChart('bn', 'chart-bn', {
+          type: 'bar',
+          data: {
+            labels: bnRes.stations.map(function (s) { return s.name; }),
+            datasets: [
+              { label: 'Cycle Time (s)', data: bnRes.stations.map(function (s) { return s.cycleSec; }), backgroundColor: bnRes.stations.map(function (s) { return (s.isOverTakt && s.isAtMax) ? '#e11d48' : (s.isOverTakt ? '#f59e0b' : (s.isAtMax && !bnRes.isAllTied ? '#d97706' : '#10b981')); }) },
+              { type: 'line', label: 'Takt (' + bnRes.taktSec.toFixed(1) + 's)', data: bnRes.stations.map(function () { return bnRes.taktSec; }), borderColor: '#059669', borderDash: [6, 4], pointRadius: 0 }
+            ]
+          },
+          options: { responsive: true, maintainAspectRatio: false }
+        });
+      }
+    }
+  }
+
+  function renderRPW(rpwRes) {
+    setInputVal('rpw-takt', state.rpwTaktSec);
+    var rpwMap = {};
+    (rpwRes.rpwList || []).forEach(function (t) { rpwMap[t.id] = t.rpw; });
+
+    $('rpw-tasks-tbody').innerHTML = state.rpwTasks.map(function (t, idx) {
+      return '<tr><td><input type="text" class="input-sm w-14 rpw-id" data-idx="' + idx + '" value="' + escapeHtml(t.id) + '" /></td>' +
+        '<td><input type="number" min="1" class="input-sm w-16 rpw-time" data-idx="' + idx + '" value="' + t.time + '" /></td>' +
+        '<td><input type="text" class="input-sm w-24 rpw-preds" data-idx="' + idx + '" value="' + escapeHtml(t.preds.join(',')) + '" /></td>' +
+        '<td class="font-mono font-bold">' + (rpwMap[t.id] || 0) + '</td>' +
+        '<td><button type="button" class="rpw-del-btn rpw-del" data-idx="' + idx + '">×</button></td></tr>';
+    }).join('');
+
+    var warn = $('rpw-warning-banner');
+    if (rpwRes.hasOverTaktTasks) {
+      warn.classList.remove('hidden');
+      warn.textContent = 'Warning: Task(s) exceed Takt (' + state.rpwTaktSec + 's): ' + rpwRes.overTaktTasks.map(function (t) { return t.id + ' (' + t.time + 's)'; }).join(', ');
+    } else {
+      warn.classList.add('hidden');
+    }
+
+    if (rpwRes.valid) {
+      $('rpw-val-n').textContent = rpwRes.nActual + ' / ' + rpwRes.nMin;
+      $('rpw-val-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
+      $('rpw-val-delay').textContent = (rpwRes.balanceDelay * 100).toFixed(1) + '%';
+      $('rpw-val-si').textContent = rpwRes.smoothnessIndex.toFixed(2);
+      $('rpw-stations-list').innerHTML = rpwRes.stations.map(function (s) {
+        return '<div class="rpw-station-row' + (s.overTakt ? ' over-takt' : '') + '"><strong>Station ' + s.index + ':</strong> ' +
+          s.tasks.map(function (t) { return t.id + ' (' + t.time + 's)'; }).join(' + ') +
+          '<span class="font-mono font-bold">' + s.load + 's / ' + state.rpwTaktSec + 's</span></div>';
+      }).join('');
+      $('rpw-math-panel').textContent =
+        'Total Work = ' + rpwRes.totalWork + 's | N_min = ceil(' + rpwRes.totalWork + '/' + state.rpwTaktSec + ') = ' + rpwRes.nMin + ' | Actual = ' + rpwRes.nActual + '\n' +
+        'Efficiency = ' + (rpwRes.efficiency * 100).toFixed(2) + '% | Balance Delay = ' + (rpwRes.balanceDelay * 100).toFixed(2) + '% | SI = ' + rpwRes.smoothnessIndex.toFixed(2);
+
+      if (state.activeTab === 'balancing') {
+        renderChart('rpw', 'chart-rpw', {
+          type: 'bar',
+          data: {
+            labels: rpwRes.stations.map(function (s) { return 'S' + s.index; }),
+            datasets: [
+              { label: 'Load (s)', data: rpwRes.stations.map(function (s) { return s.load; }), backgroundColor: '#2563eb' },
+              { type: 'line', label: 'Takt (' + state.rpwTaktSec + 's)', data: rpwRes.stations.map(function () { return state.rpwTaktSec; }), borderColor: '#e11d48', borderDash: [5, 4], pointRadius: 0 }
+            ]
+          },
+          options: { responsive: true, maintainAspectRatio: false }
+        });
+      }
+    }
+  }
+
+  function renderTOC(tocRes) {
+    setInputVal('toc-cap', state.toc.bottleneckCapMin);
+    setInputVal('toc-oe', state.toc.operatingExpense);
+    $('toc-products-tbody').innerHTML = tocRes.enriched.map(function (p, idx) {
+      return '<tr><td><input type="text" class="input-sm w-16 toc-name" data-idx="' + idx + '" value="' + escapeHtml(p.name) + '" /></td>' +
+        '<td><input type="number" class="input-sm w-16 toc-price" data-idx="' + idx + '" value="' + p.price + '" /></td>' +
+        '<td><input type="number" class="input-sm w-16 toc-mat" data-idx="' + idx + '" value="' + p.materialCost + '" /></td>' +
+        '<td><input type="number" min="0.1" step="0.5" class="input-sm w-14 toc-bn" data-idx="' + idx + '" value="' + p.bnMin + '" /></td>' +
+        '<td><input type="number" min="0" class="input-sm w-16 toc-dem" data-idx="' + idx + '" value="' + p.demandCap + '" /></td>' +
+        '<td class="font-mono font-bold">$' + p.tPerMin.toFixed(2) + '</td>' +
+        '<td><button type="button" class="rpw-del-btn toc-del" data-idx="' + idx + '">×</button></td></tr>';
+    }).join('');
+
+    $('toc-opt-t').textContent = '$' + tocRes.optimal.totalT.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    $('toc-opt-profit').textContent = 'Net Profit: $' + tocRes.optimal.netProfit.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    $('toc-opt-plan').textContent = tocRes.optimal.plan.map(function (p) { return p.name + ': ' + Number(p.qty.toFixed(2)); }).join(' · ');
+
+    $('toc-trap-t').textContent = '$' + tocRes.marginTrap.totalT.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    $('toc-trap-profit').textContent = 'Net Profit: $' + tocRes.marginTrap.netProfit.toLocaleString(undefined, { maximumFractionDigits: 2 });
+    $('toc-trap-plan').textContent = tocRes.marginTrap.plan.map(function (p) { return p.name + ': ' + Number(p.qty.toFixed(2)); }).join(' · ');
+
+    $('toc-trap-alert').textContent = tocRes.plansDiffer
+      ? 'Margin Trap Detected: Unit-margin ordering sacrifices $' + tocRes.trapDiff.toLocaleString(undefined, { maximumFractionDigits: 2 }) + ' in weekly throughput.'
+      : 'No Margin Trap: Both rankings produce the same optimal plan.';
+
+    $('toc-math-panel').textContent = tocRes.enriched.map(function (p) {
+      return p.name + ': T = $' + p.price + ' - $' + p.materialCost + ' = $' + p.unitT + ' | T/min = $' + p.tPerMin.toFixed(2) + ' (Rank #' + p.tRank + ')';
+    }).join('\n');
+
+    if (state.activeTab === 'toc') {
+      renderChart('toc', 'chart-toc', {
+        type: 'bar',
+        data: {
+          labels: tocRes.enriched.map(function (p) { return p.name; }),
+          datasets: [
+            { label: 'Unit Margin ($/u)', data: tocRes.enriched.map(function (p) { return p.unitT; }), backgroundColor: 'rgba(148, 163, 184, 0.75)', borderRadius: 6, yAxisID: 'y' },
+            { label: 'T / Bottleneck Min ($/min)', data: tocRes.enriched.map(function (p) { return Number(p.tPerMin.toFixed(2)); }), backgroundColor: '#10b981', borderRadius: 6, yAxisID: 'y1' }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 480, easing: 'easeOutQuart' },
+          scales: {
+            y: { beginAtZero: true, title: { display: true, text: 'Unit Margin ($)' } },
+            y1: { beginAtZero: true, position: 'right', grid: { drawOnChartArea: false }, title: { display: true, text: '$/Bottleneck Min' } }
+          }
+        }
+      });
+    }
+  }
+
+  function renderKanban() {
+    setInputVal('kb-shift-demand', state.kanban.shiftDemand);
+    setInputVal('kb-shift-hours', state.kanban.shiftHours);
+    setInputVal('kb-lead-time', state.kanban.leadTimeHours);
+    setInputVal('kb-bin-size', state.kanban.binSize);
+    setInputVal('kb-safety-pct', state.kanban.safetyFactorPct);
+    if ($('kb-safety-range')) setInputVal('kb-safety-range', Math.min(50, state.kanban.safetyFactorPct));
+
+    var kb = Calc.computeKanban(state.kanban);
+    if (!kb.valid) return;
+    $('kb-derived-rate').textContent = kb.demandPerHour.toFixed(2) + ' units/hour';
+    $('kb-val-cards').textContent = kb.cards + ' cards';
+    $('kb-val-dph').textContent = kb.demandPerHour.toFixed(1);
+    $('kb-val-raw').textContent = kb.rawCards.toFixed(2);
+    $('kb-val-max-wip').textContent = kb.maxWipUnits.toFixed(0) + ' u';
+    $('kb-math-panel').textContent =
+      'D = ' + state.kanban.shiftDemand + ' / ' + state.kanban.shiftHours + ' = ' + kb.demandPerHour.toFixed(2) + ' u/h\n' +
+      'N = ceil(' + kb.demandPerHour.toFixed(2) + ' × ' + kb.leadTimeHours + ' × (1 + ' + kb.safetyFactor.toFixed(2) + ') / ' + kb.binSize + ') = ceil(' + kb.rawCards.toFixed(2) + ') = ' + kb.cards + ' cards';
+
+    if (state.activeTab === 'kanban') {
+      renderChart('kb', 'chart-kb', {
+        type: 'bar',
+        data: {
+          labels: ['Lead-Time Demand', 'Safety Buffer', 'Authorized Max WIP'],
+          datasets: [{ label: 'Units', data: [kb.leadTimeDemandUnits, kb.safetyBufferUnits, kb.maxWipUnits], backgroundColor: ['#2563eb', '#d97706', '#059669'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+  }
+
+  function renderLittlesLaw() {
+    setInputVal('ll-throughput', state.littlesLaw.throughput);
+    setInputVal('ll-wip-before', state.littlesLaw.wipBefore);
+    setInputVal('ll-wip-after', state.littlesLaw.wipAfter);
+
+    var bef = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipBefore });
+    var aft = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipAfter });
+    if (!bef.valid || !aft.valid) return;
+
+    var deltaLt = aft.leadTime - bef.leadTime;
+    var deltaPct = bef.leadTime > 0 ? (deltaLt / bef.leadTime) * 100 : 0;
+    var deltaWip = state.littlesLaw.wipAfter - state.littlesLaw.wipBefore;
+
+    $('ll-val-before-lt').textContent = bef.leadTime.toFixed(2) + ' h';
+    $('ll-val-before-wip').textContent = 'WIP: ' + state.littlesLaw.wipBefore + ' u';
+    $('ll-val-after-lt').textContent = aft.leadTime.toFixed(2) + ' h';
+    $('ll-val-after-wip').textContent = 'WIP: ' + state.littlesLaw.wipAfter + ' u';
+    $('ll-val-delta-lt').textContent = (deltaLt >= 0 ? '+' : '') + deltaLt.toFixed(2) + ' h';
+    $('ll-val-delta-pct').textContent = (deltaPct >= 0 ? '+' : '') + deltaPct.toFixed(1) + '%';
+    $('ll-val-delta-wip').textContent = (deltaWip >= 0 ? '+' : '') + deltaWip + ' u';
+    $('ll-summary-note').textContent = 'At ' + state.littlesLaw.throughput + ' u/h, moving WIP from ' + state.littlesLaw.wipBefore + ' to ' + state.littlesLaw.wipAfter + ' changes lead time by ' + deltaLt.toFixed(2) + ' h (' + deltaPct.toFixed(1) + '%).';
+    $('ll-math-panel').textContent =
+      'Before: L = ' + state.littlesLaw.wipBefore + ' / ' + state.littlesLaw.throughput + ' = ' + bef.leadTime.toFixed(2) + ' h\n' +
+      'After:  L = ' + state.littlesLaw.wipAfter + ' / ' + state.littlesLaw.throughput + ' = ' + aft.leadTime.toFixed(2) + ' h';
+
+    if (state.activeTab === 'littles-law') {
+      renderChart('ll', 'chart-ll', {
+        type: 'bar',
+        data: {
+          labels: ['Before', 'After'],
+          datasets: [{ label: 'Lead Time (hours)', data: [bef.leadTime, aft.leadTime], backgroundColor: ['#0f172a', '#059669'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+  }
+
+  function renderSMED() {
+    setInputVal('smed-per-day', state.smed.changeoversPerDay);
+    setInputVal('smed-days-yr', state.smed.workingDaysPerYear);
+    var res = Calc.computeSMED(state.smed);
+
+    $('smed-tasks-tbody').innerHTML = res.taskBreakdown.map(function (t, idx) {
+      return '<tr><td class="font-mono">' + (idx + 1) + '</td>' +
+        '<td><input type="text" class="input-sm w-44 smed-t-name" data-idx="' + idx + '" value="' + escapeHtml(t.name) + '" /></td>' +
+        '<td><input type="number" min="0" step="0.5" class="input-sm w-14 smed-t-min" data-idx="' + idx + '" value="' + t.beforeMin + '" /></td>' +
+        '<td><select class="input-sm smed-t-tag" data-idx="' + idx + '"><option value="Internal"' + (t.tag === 'Internal' ? ' selected' : '') + '>Internal</option><option value="External"' + (t.tag === 'External' ? ' selected' : '') + '>External</option></select></td>' +
+        '<td class="font-mono font-bold">' + t.netInternalMin + '</td>' +
+        '<td><button type="button" class="rpw-del-btn smed-t-del" data-idx="' + idx + '">×</button></td></tr>';
+    }).join('');
+
+    $('smed-improvements-tbody').innerHTML = state.smed.improvements.map(function (imp, idx) {
+      return '<tr><td><input type="text" class="input-sm w-40 smed-i-name" data-idx="' + idx + '" value="' + escapeHtml(imp.taskName) + '" /></td>' +
+        '<td><input type="number" min="0" step="0.5" class="input-sm w-14 smed-i-min" data-idx="' + idx + '" value="' + imp.newMinutes + '" /></td>' +
+        '<td><input type="text" class="input-sm w-40 smed-i-note" data-idx="' + idx + '" value="' + escapeHtml(imp.note || '') + '" /></td>' +
+        '<td><button type="button" class="rpw-del-btn smed-i-del" data-idx="' + idx + '">×</button></td></tr>';
+    }).join('');
+
+    $('smed-val-before').textContent = res.totalBeforeMin + ' m';
+    $('smed-sub-before').textContent = res.totalTasks + ' tasks';
+    $('smed-val-ext').textContent = res.externalCount + '/' + res.totalTasks;
+    $('smed-sub-ext').textContent = res.externalPct.toFixed(1) + '% external';
+    $('smed-val-conv').textContent = res.afterConversionMin + ' m';
+    $('smed-val-after').textContent = res.afterImprovementsMin + ' m';
+    $('smed-val-saved-min').textContent = res.minutesSaved + ' m';
+    $('smed-val-saved-pct').textContent = res.percentSaved.toFixed(1) + '%';
+    $('smed-val-hours').textContent = res.hoursRecoveredPerYear.toFixed(0) + ' h';
+    $('smed-sub-hours').textContent = state.smed.changeoversPerDay + '/d × ' + state.smed.workingDaysPerYear + 'd';
+    $('smed-val-epq').textContent = res.epqReductionPct.toFixed(1) + '%';
+    $('smed-math-panel').textContent =
+      'Before = ' + res.totalBeforeMin + 'm | After Externalizing = ' + res.afterConversionMin + 'm | After Improvements = ' + res.afterImprovementsMin + 'm\n' +
+      'Saved = ' + res.minutesSaved + 'm (' + res.percentSaved.toFixed(1) + '%) -> (' + res.minutesSaved + ' × ' + state.smed.changeoversPerDay + ' × ' + state.smed.workingDaysPerYear + ') / 60 = ' + res.hoursRecoveredPerYear.toFixed(1) + ' h/yr\n' +
+      'EPQ Lot Reduction = (1 - sqrt(' + res.afterImprovementsMin + ' / ' + res.totalBeforeMin + ')) × 100 = ' + res.epqReductionPct.toFixed(2) + '%';
+
+    if (state.activeTab === 'smed') {
+      renderChart('smed', 'chart-smed', {
+        type: 'bar',
+        data: {
+          labels: ['Before SMED', 'After Externalize', 'After Improvements'],
+          datasets: [{ label: 'Internal Stoppage (min)', data: [res.totalBeforeMin, res.afterConversionMin, res.afterImprovementsMin], backgroundColor: ['#0f172a', '#d97706', '#059669'] }]
+        },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } } }
+      });
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // STEP 8: Value Stream Math (VSM) Renderer
+  // -------------------------------------------------------------------------
+  function renderVSM() {
+    setInputVal('vsm-demand', state.vsm.dailyDemand);
+    setInputVal('vsm-avail-sec', state.vsm.availableSecPerDay);
+    setInputVal('vsm-unit-cost', state.vsm.unitCost);
+    setInputVal('vsm-fifo-hours', state.vsm.fifoHours);
+    if ($('vsm-fifo-hours-range')) setInputVal('vsm-fifo-hours-range', Math.min(16, Math.max(0.5, state.vsm.fifoHours)));
+
+    var vsm = Calc.computeVSM(state.vsm);
+
+    // Populate FIFO stage selector
+    var sel = $('vsm-fifo-stage');
+    sel.innerHTML = state.vsm.stages.map(function (st, idx) {
+      return '<option value="' + idx + '"' + (idx === state.vsm.fifoStageIndex ? ' selected' : '') + '>' + escapeHtml(st.name) + ' (' + st.wipUnits + ' u)</option>';
+    }).join('');
+
+    $('vsm-stages-tbody').innerHTML = state.vsm.stages.map(function (st, idx) {
+      var days = vsm.valid && vsm.stages[idx] ? vsm.stages[idx].daysOfSupply.toFixed(2) : '—';
+      return '<tr>' +
+        '<td><input type="text" class="input-sm w-24 vsm-st-name" data-idx="' + idx + '" value="' + escapeHtml(st.name) + '" /></td>' +
+        '<td><input type="number" min="0" step="1" class="input-sm w-16 vsm-st-va" data-idx="' + idx + '" value="' + st.vaCycleSec + '" /></td>' +
+        '<td><input type="number" min="0" step="10" class="input-sm w-20 vsm-st-wip" data-idx="' + idx + '" value="' + st.wipUnits + '" /></td>' +
+        '<td class="font-mono font-bold">' + days + ' d</td>' +
+        '<td><button type="button" class="rpw-del-btn vsm-st-del" data-idx="' + idx + '" title="Remove stage">×</button></td>' +
+        '</tr>';
+    }).join('');
+
+    if (!vsm.valid) return;
+    var fut = vsm.futureState;
+
+    $('vsm-cur-days').textContent = vsm.totalInventoryDays.toFixed(1) + ' d';
+    $('vsm-cur-lt').textContent = Math.round(vsm.currentLeadTimeSec).toLocaleString() + ' s';
+    $('vsm-cur-va').textContent = 'VA: ' + vsm.totalVaSec + ' s';
+    $('vsm-cur-pce').textContent = vsm.currentPcePct.toFixed(4) + '%';
+
+    $('vsm-fut-lane').textContent = Number(fut.laneUnits.toFixed(1)).toLocaleString() + ' u';
+    $('vsm-fut-lane-sub').textContent = fut.targetStageName + ' (' + fut.fifoHours + 'h FIFO)';
+    $('vsm-fut-units-freed').textContent = Number(fut.unitsFreed.toFixed(1)).toLocaleString() + ' units freed';
+    $('vsm-fut-cash-freed').textContent = '$' + Math.round(fut.cashFreed).toLocaleString();
+    $('vsm-fut-lt').textContent = Math.round(fut.futureLeadTimeSec).toLocaleString() + ' s';
+    $('vsm-fut-lt-delta').textContent = 'Saved ' + Math.round(vsm.currentLeadTimeSec - fut.futureLeadTimeSec).toLocaleString() + ' s';
+    $('vsm-fut-pce').textContent = fut.futurePcePct.toFixed(4) + '%';
+    $('vsm-fut-pce-gain').textContent = '+' + (fut.futurePcePct - vsm.currentPcePct).toFixed(4) + ' pts';
+
+    var stageLines = vsm.stages.map(function (s) {
+      return '  ' + s.name + ': ' + s.wipUnits + ' / ' + vsm.dailyDemand + ' = ' + s.daysOfSupply.toFixed(2) + ' days (VA ' + s.vaCycleSec + ' s)';
+    }).join('\n');
+
+    $('vsm-math-panel').textContent =
+      'Days of Supply per Stage (WIP / Daily Demand):\n' + stageLines + '\n' +
+      'Total Inventory Days = ' + vsm.totalInventoryDays.toFixed(2) + ' d | Total VA = ' + vsm.totalVaSec + ' s\n' +
+      'Current Lead Time = (' + vsm.totalInventoryDays.toFixed(2) + ' × ' + vsm.availableSecPerDay + ') + ' + vsm.totalVaSec + ' = ' + vsm.currentLeadTimeSec.toLocaleString() + ' s\n' +
+      'Current PCE = (' + vsm.totalVaSec + ' / ' + vsm.currentLeadTimeSec + ') × 100 = ' + vsm.currentPcePct.toFixed(4) + '%\n\n' +
+      'Future-State FIFO Lane (' + fut.targetStageName + ', N = ' + fut.fifoHours + ' h):\n' +
+      '  lane_units = (' + fut.fifoHours + ' / (' + vsm.availableSecPerDay + ' / 3600)) × ' + vsm.dailyDemand + ' = ' + fut.laneUnits.toFixed(1) + ' units\n' +
+      '  units_freed = ' + fut.originalWipUnits + ' - ' + fut.laneUnits.toFixed(1) + ' = ' + fut.unitsFreed.toFixed(1) + ' units\n' +
+      '  cash_freed = ' + fut.unitsFreed.toFixed(1) + ' × $' + vsm.unitCost + ' = $' + Math.round(fut.cashFreed).toLocaleString() + '\n' +
+      '  Future Lead Time = (' + fut.futureTotalInventoryDays.toFixed(2) + ' × ' + vsm.availableSecPerDay + ') + ' + vsm.totalVaSec + ' = ' + fut.futureLeadTimeSec.toLocaleString() + ' s\n' +
+      '  Future PCE = (' + vsm.totalVaSec + ' / ' + fut.futureLeadTimeSec + ') × 100 = ' + fut.futurePcePct.toFixed(4) + '%';
+
+    renderVsmSvg(vsm);
+    if (state.activeTab === 'vsm') {
+      var palette = ['#0f172a', '#e11d48', '#2563eb', '#d97706', '#059669', '#7c3aed', '#0891b2'];
+      var datasets = vsm.stages.map(function (s, idx) {
+        return {
+          label: s.name,
+          data: [s.daysOfSupply, fut.stages[idx].daysOfSupply],
+          backgroundColor: palette[idx % palette.length]
+        };
+      });
+      renderChart('vsm', 'chart-vsm', {
+        type: 'bar',
+        data: {
+          labels: ['Current State (' + vsm.totalInventoryDays.toFixed(1) + ' d)', 'Future State (' + fut.futureTotalInventoryDays.toFixed(1) + ' d)'],
+          datasets: datasets
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { stacked: true },
+            y: { stacked: true, title: { display: true, text: 'Inventory Days of Supply' } }
+          }
+        }
+      });
+    }
+  }
+
+  function renderRisk() {
+    var fmeaRes = Calc.computeFMEA(state.fmea);
+    $('fmea-tbody').innerHTML = fmeaRes.rows.map(function (r, idx) {
+      var pCls = r.priority === 'HIGH' ? 'badge-critical' : (r.priority === 'MEDIUM' ? 'badge-high-amber' : 'badge-ok');
+      return '<tr' + (r.priority === 'HIGH' ? ' class="row-bottleneck"' : '') + '>' +
+        '<td><input type="text" class="input-sm w-24 fmea-st" data-idx="' + idx + '" value="' + escapeHtml(r.station) + '" /></td>' +
+        '<td><input type="text" class="input-sm w-32 fmea-mode" data-idx="' + idx + '" value="' + escapeHtml(r.mode) + '" /></td>' +
+        '<td><input type="number" min="1" max="10" class="input-sm w-14 fmea-s" data-idx="' + idx + '" value="' + r.severity + '" /></td>' +
+        '<td><input type="number" min="1" max="10" class="input-sm w-14 fmea-o" data-idx="' + idx + '" value="' + r.occurrence + '" /></td>' +
+        '<td><input type="number" min="1" max="10" class="input-sm w-14 fmea-d" data-idx="' + idx + '" value="' + r.detection + '" /></td>' +
+        '<td class="font-mono font-bold">' + r.rpn + '</td>' +
+        '<td><span class="badge ' + pCls + '">' + r.priority + '</span></td>' +
+        '<td><button type="button" class="rpw-del-btn fmea-del" data-idx="' + idx + '">×</button></td></tr>';
+    }).join('');
+
+    setInputVal('spc-lsl', state.spc.lsl);
+    setInputVal('spc-usl', state.spc.usl);
+    setInputVal('spc-values', state.spc.valuesText);
+    var spcRes = Calc.computeSPC({ lsl: state.spc.lsl, usl: state.spc.usl, values: state.spc.valuesText });
+
+    $('risk-val-rpn').textContent = fmeaRes.maxRpn;
+    $('risk-val-high').textContent = fmeaRes.highCount + ' HIGH priority';
+
+    if (spcRes.valid) {
+      $('spc-val-cp').textContent = spcRes.cp.toFixed(2);
+      $('spc-val-cpk').textContent = spcRes.cpk.toFixed(2);
+      $('spc-val-verdict').textContent = spcRes.verdict + ' · ' + Math.round(spcRes.ppmDefects).toLocaleString() + ' PPM';
+      $('spc-val-ooc').textContent = spcRes.outOfControl.length + ' pts';
+      $('risk-math-panel').textContent =
+        'Top FMEA Mode: ' + (fmeaRes.ranked[0] ? (fmeaRes.ranked[0].mode + ' (RPN = ' + fmeaRes.ranked[0].severity + '×' + fmeaRes.ranked[0].occurrence + '×' + fmeaRes.ranked[0].detection + ' = ' + fmeaRes.ranked[0].rpn + ', ' + fmeaRes.ranked[0].priority + ')') : 'None') + '\n' +
+        'SPC Mean = ' + spcRes.mean.toFixed(4) + ' | MRbar = ' + spcRes.mrBar.toFixed(4) + ' | sigma_within = MRbar / 1.128 = ' + spcRes.sigmaWithin.toFixed(4) + '\n' +
+        'UCL = ' + spcRes.ucl.toFixed(4) + ' | LCL = ' + spcRes.lcl.toFixed(4) + ' | Cp = ' + spcRes.cp.toFixed(3) + ' | Cpk = ' + spcRes.cpk.toFixed(3) + ' (' + spcRes.verdict + ')';
+
+      if (state.activeTab === 'risk') {
+        var labels = spcRes.values.map(function (_, i) { return '#' + (i + 1); });
+        renderChart('spc', 'chart-spc', {
+          type: 'line',
+          data: {
+            labels: labels,
+            datasets: [
+              { label: 'Measurement', data: spcRes.values, borderColor: '#2563eb', backgroundColor: '#2563eb', tension: 0.15, pointRadius: 4 },
+              { label: 'UCL (' + spcRes.ucl.toFixed(3) + ')', data: labels.map(function () { return spcRes.ucl; }), borderColor: '#e11d48', borderDash: [6, 4], pointRadius: 0 },
+              { label: 'CL (' + spcRes.mean.toFixed(3) + ')', data: labels.map(function () { return spcRes.mean; }), borderColor: '#10b981', borderDash: [3, 3], pointRadius: 0 },
+              { label: 'LCL (' + spcRes.lcl.toFixed(3) + ')', data: labels.map(function () { return spcRes.lcl; }), borderColor: '#e11d48', borderDash: [6, 4], pointRadius: 0 }
+            ]
+          },
+          options: { responsive: true, maintainAspectRatio: false, animation: { duration: 420 } }
+        });
+      }
+    }
+  }
+
+  function renderForecast() {
+    setInputVal('fc-demands', state.forecast.demandsText);
+    setInputVal('fc-alpha', state.forecast.alpha);
+    setInputVal('fc-beta', state.forecast.beta);
+    setInputVal('fc-horizon', state.forecast.horizon);
+
+    setInputVal('ss-avg-d', state.safetyStock.avgDemand);
+    setInputVal('ss-std-d', state.safetyStock.stdDemand);
+    setInputVal('ss-avg-l', state.safetyStock.avgLeadTime);
+    setInputVal('ss-std-l', state.safetyStock.stdLeadTime);
+    setInputVal('ss-service', String(state.safetyStock.serviceLevelPct));
+
+    var fc = Calc.computeForecast({
+      demands: state.forecast.demandsText,
+      alpha: state.forecast.alpha,
+      beta: state.forecast.beta,
+      horizon: state.forecast.horizon
+    });
+    var ss = Calc.computeSafetyStock(state.safetyStock);
+
+    if (fc.valid) {
+      $('fc-val-next').textContent = fc.future[0].toFixed(1) + ' u';
+      $('fc-val-trend').textContent = 'Trend: ' + (fc.trend >= 0 ? '+' : '') + fc.trend.toFixed(1) + '/per';
+      $('fc-val-mape').textContent = fc.mapePct.toFixed(2) + '%';
+      $('fc-val-ts').textContent = 'TS: ' + fc.trackingSignal.toFixed(2) + (fc.biasAlert ? ' (BIAS!)' : ' (OK)');
+    }
+    if (ss.valid) {
+      $('ss-val-ss').textContent = ss.safetyStock.toLocaleString() + ' u';
+      $('ss-val-z').textContent = ss.serviceLevelPct + '% CSL (z=' + ss.z.toFixed(2) + ')';
+      $('ss-val-rop').textContent = ss.rop.toLocaleString() + ' u';
+      $('ss-val-cycle').textContent = 'Cycle ' + ss.cycleDemand.toLocaleString() + ' + SS ' + ss.safetyStock;
+    }
+
+    $('fc-math-panel').textContent =
+      (fc.valid ? ('Holt Forecast (α=' + fc.alpha + ', β=' + fc.beta + '): Level=' + fc.level.toFixed(2) + ', Trend=' + fc.trend.toFixed(2) + '\nFuture [' + fc.future.map(function (v) { return v.toFixed(1); }).join(', ') + '] | MAD=' + fc.mad.toFixed(2) + ', MAPE=' + fc.mapePct.toFixed(2) + '%, Tracking Signal=' + fc.trackingSignal.toFixed(2) + '\n\n') : '') +
+      'Safety Stock: σ_DLT = sqrt(' + ss.avgLeadTime + '×' + ss.stdDemand + '² + ' + ss.avgDemand + '²×' + ss.stdLeadTime + '²) = ' + ss.combinedStd.toFixed(2) + '\n' +
+      'SS = ceil(' + ss.z + ' × ' + ss.combinedStd.toFixed(2) + ') = ' + ss.safetyStock + ' u | ROP = ' + ss.cycleDemand + ' + ' + ss.safetyStock + ' = ' + ss.rop + ' u';
+
+    if (state.activeTab === 'forecast' && fc.valid) {
+      var n = fc.demands.length;
+      var labels = fc.demands.map(function (_, i) { return 'P' + (i + 1); }).concat(fc.future.map(function (_, j) { return 'F+' + (j + 1); }));
+      var actualSeries = fc.demands.concat(fc.future.map(function () { return null; }));
+      var forecastSeries = fc.fitted.concat(fc.future);
+      renderChart('forecast', 'chart-forecast', {
+        type: 'line',
+        data: {
+          labels: labels,
+          datasets: [
+            { label: 'Actual Demand', data: actualSeries, borderColor: '#2563eb', backgroundColor: '#2563eb', tension: 0.2, pointRadius: 4 },
+            { label: 'Holt Forecast', data: forecastSeries, borderColor: '#10b981', backgroundColor: '#10b981', borderDash: [5, 4], tension: 0.2, pointRadius: 3 }
+          ]
+        },
+        options: { responsive: true, maintainAspectRatio: false, animation: { duration: 420 } }
+      });
+    }
+  }
+
+  function renderDamage() {
+    setInputVal('dmg-margin', state.damage.marginPerUnit);
+    setInputVal('dmg-scrap', state.damage.scrapCostPerUnit);
+    setInputVal('dmg-overhead', state.damage.overheadPerHour);
+    setInputVal('dmg-shifts', state.damage.shiftsPerYear);
+
+    var dmg = Calc.computeDamageControl({
+      oeeInput: state.oee,
+      bnAvailableSec: state.bnAvailableSec,
+      shiftDemand: state.shiftDemand,
+      bnStations: state.bnStations,
+      marginPerUnit: state.damage.marginPerUnit,
+      scrapCostPerUnit: state.damage.scrapCostPerUnit,
+      overheadPerHour: state.damage.overheadPerHour,
+      shiftsPerYear: state.damage.shiftsPerYear
+    });
+
+    $('dmg-base-shift').textContent = '$' + Math.round(dmg.base.totalShiftLoss).toLocaleString();
+    $('dmg-base-yr').textContent = '$' + Math.round(dmg.base.annualizedExposure).toLocaleString() + '/yr';
+    $('dmg-stress-shift').textContent = '$' + Math.round(dmg.stress.totalShiftLoss).toLocaleString();
+    $('dmg-stress-yr').textContent = '$' + Math.round(dmg.stress.annualizedExposure).toLocaleString() + '/yr';
+    $('dmg-worst-shift').textContent = '$' + Math.round(dmg.worst.totalShiftLoss).toLocaleString();
+    $('dmg-worst-yr').textContent = '$' + Math.round(dmg.worst.annualizedExposure).toLocaleString() + '/yr';
+
+    $('dmg-matrix-tbody').innerHTML = dmg.scenarios.map(function (sc) {
+      return '<tr><td>' + escapeHtml(sc.label) + '</td><td>' + sc.demand + '</td><td>' + sc.bottleneckUtilPct.toFixed(1) + '%</td><td>' + sc.capacityGap + '</td><td>' + sc.oeePct.toFixed(1) + '%</td><td>$' + Math.round(sc.totalShiftLoss).toLocaleString() + '</td><td>$' + Math.round(sc.annualizedExposure).toLocaleString() + '</td></tr>';
+    }).join('');
+
+    $('dmg-math-panel').textContent =
+      'Base Case Shift Financial Bleed:\n' +
+      '  Downtime Overhead Burn = (' + (state.oee.breakdownMin + state.oee.changeoverMin) + 'm / 60) × $' + state.damage.overheadPerHour + '/hr = $' + dmg.base.downtimeBurn.toFixed(2) + '\n' +
+      '  Lost Contribution Margin = (' + (state.oee.breakdownMin + state.oee.changeoverMin) + 'm / ' + state.oee.idealCycleMin + 'm) × $' + state.damage.marginPerUnit + ' = $' + dmg.base.lostMarginFromDowntime.toFixed(2) + '\n' +
+      '  COPQ Scrap Loss = ' + state.oee.defects + ' defects × ($' + state.damage.scrapCostPerUnit + ' + $' + state.damage.marginPerUnit + ') = $' + dmg.base.copqScrap.toFixed(2) + '\n' +
+      '  Total Shift Loss = $' + dmg.base.totalShiftLoss.toFixed(2) + ' × ' + state.damage.shiftsPerYear + ' shifts = $' + Math.round(dmg.base.annualizedExposure).toLocaleString() + '/yr';
+
+    if (state.activeTab === 'damage') {
+      renderChart('damage', 'chart-damage', {
+        type: 'bar',
+        data: {
+          labels: ['Base Case', 'Stress Case', 'Worst Case'],
+          datasets: [
+            { label: 'Downtime Burn ($)', data: dmg.scenarios.map(function (s) { return Math.round(s.downtimeBurn); }), backgroundColor: '#f59e0b' },
+            { label: 'Lost Margin ($)', data: dmg.scenarios.map(function (s) { return Math.round(s.lostMarginFromDowntime); }), backgroundColor: '#e11d48' },
+            { label: 'COPQ Scrap ($)', data: dmg.scenarios.map(function (s) { return Math.round(s.copqScrap); }), backgroundColor: '#9333ea' }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: { duration: 420 },
+          scales: { x: { stacked: true }, y: { stacked: true, title: { display: true, text: 'Shift Loss ($)' } } }
+        }
+      });
+    }
+  }
+
+  function renderWorkstudy() {
+    var ws = state.workstudy;
+    setInputVal('sam-tmu', ws.totalTmu);
+    setInputVal('sam-pfd', ws.pfdPct);
+    setInputVal('sam-hrs', ws.shiftHours);
+    setInputVal('sam-eff', ws.lineEffPct);
+    var sam = Calc.computeSAM(ws);
+    $('sam-output').textContent = 'Basic = ' + sam.basicMin.toFixed(3) + ' min (' + sam.basicSec.toFixed(1) + ' s) | SAM = ' + sam.sam.toFixed(3) + ' min | 100% Hourly = ' + sam.hourlyTarget100.toFixed(1) + ' u/h | Shift Target @ ' + ws.lineEffPct + '% = ' + Math.round(sam.shiftTargetAtEff) + ' units';
+
+    setInputVal('niosh-load', ws.loadKg);
+    setInputVal('niosh-h', ws.H);
+    setInputVal('niosh-v', ws.V);
+    setInputVal('niosh-d', ws.D);
+    setInputVal('niosh-a', ws.A);
+    setInputVal('niosh-fm', ws.FM);
+    var ni = Calc.computeNIOSH(ws);
+    $('niosh-output').textContent = 'RWL = ' + ni.RWL.toFixed(2) + ' kg | Lifting Index (LI) = ' + ni.LI.toFixed(2) + ' [' + ni.risk + '] | Lowest Multiplier: ' + ni.lowestMultiplier.name + ' (' + ni.lowestMultiplier.val.toFixed(3) + ')';
+
+    var sc = Calc.computeScheduling([
+      { id: 'J1', proc: 4, due: 10 }, { id: 'J2', proc: 2, due: 6 }, { id: 'J3', proc: 6, due: 12 },
+      { id: 'J4', proc: 3, due: 9 }, { id: 'J5', proc: 5, due: 18 }, { id: 'J6', proc: 7, due: 15 }
+    ]);
+    var jr = Calc.computeJohnsonsRule([
+      { id: 'J1', m1: 3, m2: 6 }, { id: 'J2', m1: 5, m2: 2 }, { id: 'J3', m1: 1, m2: 4 },
+      { id: 'J4', m1: 6, m2: 7 }, { id: 'J5', m1: 4, m2: 3 }, { id: 'J6', m1: 2, m2: 5 }
+    ]);
+    $('sched-output').innerHTML =
+      '<div class="subbox-slate"><strong>Single-Machine Dispatch (6 Jobs):</strong><br/>SPT (' + sc.spt.sequence.join('→') + '): Flow=' + sc.spt.meanFlowTime.toFixed(1) + ', Avg Tardy=' + sc.spt.avgTardiness.toFixed(1) + '<br/>EDD (' + sc.edd.sequence.join('→') + '): Flow=' + sc.edd.meanFlowTime.toFixed(1) + ', Avg Tardy=' + sc.edd.avgTardiness.toFixed(1) + '</div>' +
+      '<div class="subbox-emerald"><strong>Johnson&#39;s Rule (2-Machine Flow Shop):</strong><br/>Optimal Seq: ' + jr.sequence.join(' → ') + '<br/>Makespan = ' + jr.makespan + ' min | Machine 2 Idle = ' + jr.m2IdleTime + ' min</div>';
+  }
+
+  function renderQualityAdv() {
+    var qa = state.qualityAdv;
+    setInputVal('aql-lot', qa.lotSize);
+    setInputVal('aql-maj', qa.aqlMajor);
+    setInputVal('aql-min', qa.aqlMinor);
+    var aql = Calc.computeAQLPlan(qa);
+    $('aql-output').textContent = 'Code Letter ' + aql.codeLetter + ' | Sample Size n = ' + aql.sampleSize + ' | Major (AQL ' + aql.major.aql + '%): Ac ' + aql.major.ac + ' / Re ' + aql.major.re + ' | Minor (AQL ' + aql.minor.aql + '%): Ac ' + aql.minor.ac + ' / Re ' + aql.minor.re;
+
+    setInputVal('grr-ev', qa.ev);
+    setInputVal('grr-av', qa.av);
+    setInputVal('grr-pv', qa.pv);
+    var grr = Calc.computeGageRR(qa);
+    $('grr-output').textContent = '%GRR = ' + grr.pctGrr.toFixed(2) + '% [' + grr.verdict + '] | ndc = ' + grr.ndc + ' | Dominant Source: ' + grr.dominant;
+
+    setInputVal('rca-d2', qa.d2);
+    setInputVal('rca-d3', qa.d3);
+    setInputVal('rca-d5', qa.d5);
+  }
+
+  function renderFinanceSc() {
+    var f = state.financeSc;
+    setInputVal('dcf-capex', f.capex);
+    setInputVal('dcf-cf', f.annualCashFlow);
+    setInputVal('dcf-yrs', f.years);
+    setInputVal('dcf-rate', f.discountRatePct);
+    var dcf = Calc.computeCapexDCF(f);
+    $('dcf-output').textContent = 'NPV = ' + Math.round(dcf.npv).toLocaleString() + ' (' + (dcf.approved ? 'APPROVE' : 'REJECT') + ') | IRR = ' + (dcf.irrPct !== null ? dcf.irrPct.toFixed(2) + '%' : 'N/A') + ' | Simple Payback = ' + dcf.simplePaybackYears.toFixed(2) + ' yrs';
+
+    setInputVal('cv-buy', f.buyPrice);
+    setInputVal('cv-fix', f.inHouseFixed);
+    setInputVal('cv-var', f.inHouseVar);
+    var cv = Calc.computeCostVarianceAndMakeBuy({ units: 1000, stdQtyPerUnit: 2.5, stdPrice: 220, actualQty: 2680, actualPrice: 212, buyPrice: f.buyPrice, inHouseFixed: f.inHouseFixed, inHouseVar: f.inHouseVar });
+    $('cv-output').textContent = 'Make-or-Buy Q* = ' + (Number.isFinite(cv.breakEvenQty) ? Math.round(cv.breakEvenQty).toLocaleString() + ' units' : 'Buy Always') + ' | Sample Resin Variance: MPV = ' + cv.mpv.toLocaleString() + ' (' + cv.mpvLabel + '), MUV = +' + cv.muv.toLocaleString() + ' (' + cv.muvLabel + ')';
+
+    setInputVal('bw-dstd', f.demandStd);
+    setInputVal('bw-ostd', f.orderStd);
+    setInputVal('bw-w1', f.warehousesBefore);
+    setInputVal('bw-w2', f.warehousesAfter);
+    var bw = Calc.computeBullwhipAndPooling(f);
+    $('bw-output').textContent = 'Bullwhip Variance Ratio = ' + bw.bullwhipRatio.toFixed(2) + 'x | Consolidating ' + f.warehousesBefore + ' → ' + f.warehousesAfter + ' WH cuts safety stock by ' + bw.reductionPct.toFixed(1) + '% (' + Math.round(bw.unitsSaved).toLocaleString() + ' units freed)';
+
+    var abc = Calc.computeABCXYZ([
+      { sku: 'BRK-101', annualQty: 12000, unitCost: 85, meanDemand: 1000, stdDemand: 120 },
+      { sku: 'SPN-204', annualQty: 3000, unitCost: 220, meanDemand: 250, stdDemand: 150 },
+      { sku: 'WLD-309', annualQty: 8000, unitCost: 30, meanDemand: 660, stdDemand: 210 },
+      { sku: 'FLT-412', annualQty: 5000, unitCost: 12, meanDemand: 410, stdDemand: 60 },
+      { sku: 'LBL-550', annualQty: 20000, unitCost: 1.5, meanDemand: 1650, stdDemand: 950 }
+    ]);
+    $('abcxyz-output').innerHTML = '<table class="data-table"><thead><tr><th>SKU</th><th>Annual Value</th><th>CV</th><th>Cell</th><th>Policy</th></tr></thead><tbody class="font-mono">' +
+      abc.items.map(function (it) {
+        var pol = it.cell === 'AX' ? 'JIT / Kanban' : (it.cell === 'AZ' ? 'Make-to-Order' : (it.cell === 'CZ' ? 'Order-on-Demand' : 'ROP / Min-Max'));
+        return '<tr><td>' + it.sku + '</td><td>$' + Math.round(it.auv).toLocaleString() + '</td><td>' + it.cv.toFixed(2) + '</td><td><strong>' + it.cell + '</strong></td><td>' + pol + '</td></tr>';
+      }).join('') + '</tbody></table>';
+  }
+
+  function renderML() {
+    if (!window.LineDiagML) return;
+    var oeeRes = Calc.computeOEE(state.oee);
+    var bnRes = Calc.computeBottleneck({ availableTimeSec: state.bnAvailableSec, demand: state.shiftDemand, stations: state.bnStations });
+    var vsmRes = Calc.computeVSM(state.vsm);
+    var spcRes = Calc.computeSPC({ lsl: state.spc.lsl, usl: state.spc.usl, values: state.spc.valuesText });
+    var fmeaRes = Calc.computeFMEA(state.fmea);
+    var fcRes = Calc.computeForecast({ demands: state.forecast.demandsText, alpha: state.forecast.alpha, beta: state.forecast.beta, horizon: state.forecast.horizon });
+    var dmgRes = Calc.computeDamageControl({
+      oeeInput: state.oee, bnAvailableSec: state.bnAvailableSec, shiftDemand: state.shiftDemand, bnStations: state.bnStations,
+      marginPerUnit: state.damage.marginPerUnit, scrapCostPerUnit: state.damage.scrapCostPerUnit,
+      overheadPerHour: state.damage.overheadPerHour, shiftsPerYear: state.damage.shiftsPerYear
+    });
+
+    var ml = window.LineDiagML.runMLDiagnostics({
+      csvStations: state.csvStations,
+      oeeRes: oeeRes, bnRes: bnRes, vsmRes: vsmRes, spcRes: spcRes, fmeaRes: fmeaRes, dmgRes: dmgRes, fcRes: fcRes
+    });
+
+    // Update Hero ML Pill
+    if ($('hero-ml-pill') && ml.primaryPattern) {
+      $('hero-ml-pill').textContent = 'ML: ' + ml.primaryPattern.confidencePct + '% Match · ' + ml.anomalyCount + ' Anomalies';
+    }
+
+    if (ml.primaryPattern) {
+      $('ml-pattern-conf').textContent = ml.primaryPattern.confidencePct + '% match';
+      $('ml-pattern-name').textContent = ml.primaryPattern.name;
+      $('ml-recovery-est').textContent = 'Est. Annual Recovery Potential (45% loss capture): $' + ml.estAnnualRecovery.toLocaleString() + '/yr';
+      $('ml-playbook-list').innerHTML = ml.primaryPattern.playbook.map(function (step) {
+        return '<li>' + escapeHtml(step) + '</li>';
+      }).join('');
+      $('ml-jump-btn').dataset.targetTab = ml.primaryPattern.targetTab;
+    }
+
+    $('ml-anomaly-badge').textContent = ml.spcAlerts.length + ' SPC alerts';
+    $('ml-spc-alerts').innerHTML = ml.spcAlerts.length
+      ? ml.spcAlerts.map(function (a) {
+          return '<div class="' + (a.severity === 'CRITICAL' ? 'subbox-rose' : 'subbox-slate') + '"><strong>' + escapeHtml(a.rule) + ':</strong> ' + escapeHtml(a.detail) + '</div>';
+        }).join('')
+      : '<div class="subbox-emerald">No Nelson Run-Rule or Cpk capability anomalies detected.</div>';
+
+    if (ml.demandRegression && ml.demandRegression.valid) {
+      var reg = ml.demandRegression;
+      $('ml-ols-summary').textContent =
+        'Slope = ' + (reg.slope >= 0 ? '+' : '') + reg.slope.toFixed(2) + ' units/period | R² = ' + (reg.r2 * 100).toFixed(1) + '% | Next OLS Pred = ' + reg.nextPrediction.toFixed(1) + ' u\n' +
+        'Verdict: ' + reg.trendVerdict;
+    }
+
+    $('ml-risk-tbody').innerHTML = ml.stationRisks.map(function (r) {
+      var tCls = r.tier === 'CRITICAL' ? 'badge-critical' : (r.tier === 'ELEVATED' ? 'badge-high-amber' : 'badge-ok');
+      var drv = r.drivers.slice(0, 2).map(function (d) { return d.name + ' (' + d.pct + '%)'; }).join(' + ');
+      return '<tr' + (r.tier === 'CRITICAL' ? ' class="row-bottleneck"' : '') + '>' +
+        '<td>' + escapeHtml(r.station) + '</td>' +
+        '<td><strong>' + r.riskScore + '/100</strong></td>' +
+        '<td><span class="badge ' + tCls + '">' + r.tier + '</span></td>' +
+        '<td>' + (r.isAnomaly ? '<span class="badge badge-bn">OUTLIER</span>' : 'Normal') + '</td>' +
+        '<td class="font-sans text-xs">' + escapeHtml(drv) + '</td></tr>';
+    }).join('');
+
+    if (state.activeTab === 'ml') {
+      renderChart('mlRisk', 'chart-ml-risk', {
+        type: 'bar',
+        data: {
+          labels: ml.stationRisks.map(function (r) { return r.station; }),
+          datasets: [{
+            label: 'Composite Risk Score (0-100)',
+            data: ml.stationRisks.map(function (r) { return r.riskScore; }),
+            backgroundColor: ml.stationRisks.map(function (r) { return r.tier === 'CRITICAL' ? '#e11d48' : (r.tier === 'ELEVATED' ? '#f59e0b' : '#10b981'); }),
+            borderRadius: 6
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: { x: { beginAtZero: true, max: 100, title: { display: true, text: 'Logistic Risk Score (0-100)' } } },
+          plugins: { legend: { display: false } }
+        }
+      });
+    }
+  }
+
+  function renderValidation() {
+    var checks = [];
+    // OEE
+    var oee = Calc.computeOEE({ shiftMin: 480, plannedStopMin: 30, breakdownMin: 45, changeoverMin: 25, idealCycleMin: 1.2, totalUnits: 260, defects: 14 });
+    checks.push({
+      name: 'OEE Benchmark (Skill 24)',
+      pass: Math.abs(oee.OEE * 100 - 65.6) < 0.1,
+      detail: 'A=' + (oee.A * 100).toFixed(1) + '%, P=' + (oee.P * 100).toFixed(1) + '%, Q=' + (oee.Q * 100).toFixed(1) + '%, OEE=' + (oee.OEE * 100).toFixed(1) + '%'
+    });
+    // Bottleneck
+    var bn = Calc.computeBottleneck({
+      availableTimeSec: 27000, demand: 600,
+      stations: [{ name: 'S1', cycleSec: 38 }, { name: 'S2', cycleSec: 42 }, { name: 'S3', cycleSec: 52 }, { name: 'S4', cycleSec: 40 }, { name: 'S5', cycleSec: 36 }]
+    });
+    checks.push({
+      name: 'Bottleneck Benchmark (27,000 s / 600 demand)',
+      pass: bn.taktSec === 45 && bn.shiftCapacity === 519 && bn.capacityGap === 81,
+      detail: 'Takt=' + bn.taktSec + 's, Cap=' + bn.shiftCapacity + ', Gap=' + bn.capacityGap
+    });
+    // RPW
+    var rpw = Calc.computeRPW([
+      { id: 'A', time: 10, preds: [] }, { id: 'B', time: 20, preds: ['A'] }, { id: 'C', time: 15, preds: ['A'] },
+      { id: 'D', time: 25, preds: ['B', 'C'] }, { id: 'E', time: 10, preds: ['D'] }, { id: 'F', time: 5, preds: ['E'] }
+    ], 40);
+    checks.push({
+      name: 'RPW Benchmark (A-F, Takt 40 s)',
+      pass: rpw.nActual === 3 && Math.abs(rpw.efficiency * 100 - 70.83) < 0.1,
+      detail: 'Stations=' + rpw.nActual + ', Eff=' + (rpw.efficiency * 100).toFixed(1) + '%, SI=' + rpw.smoothnessIndex.toFixed(2)
+    });
+    // TOC
+    var toc = Calc.computeTOC({
+      bottleneckCapMin: 2400, operatingExpense: 0,
+      products: [
+        { name: 'A', price: 100, materialCost: 40, bnMin: 17, demandCap: 80 },
+        { name: 'B', price: 75, materialCost: 30, bnMin: 5, demandCap: 150 },
+        { name: 'C', price: 60, materialCost: 20, bnMin: 8, demandCap: 100 }
+      ]
+    });
+    checks.push({
+      name: 'TOC Product Mix Benchmark',
+      pass: Math.abs(toc.optimal.totalT - 13750) < 1e-6 && Math.abs(toc.marginTrap.totalT - 13000) < 1e-6,
+      detail: 'TOC=$' + toc.optimal.totalT + ' vs Margin=$' + toc.marginTrap.totalT
+    });
+    // VSM (Step 8)
+    var vsm = Calc.computeVSM({
+      dailyDemand: 400, availableSecPerDay: 28800, unitCost: 350,
+      stages: [
+        { name: 'Cutting', vaCycleSec: 20, wipUnits: 800 },
+        { name: 'Welding', vaCycleSec: 40, wipUnits: 2000 },
+        { name: 'Machining', vaCycleSec: 35, wipUnits: 400 },
+        { name: 'Painting', vaCycleSec: 30, wipUnits: 400 },
+        { name: 'Assembly', vaCycleSec: 45, wipUnits: 400 }
+      ],
+      fifoStageIndex: 1, fifoHours: 4
+    });
+    checks.push({
+      name: 'Value Stream Math (VSM) Benchmark (Step 8)',
+      pass: vsm.valid && Math.abs(vsm.totalInventoryDays - 10) < 1e-6 && Math.abs(vsm.currentLeadTimeSec - 288170) < 1e-6 &&
+        Math.abs(vsm.currentPcePct - 0.0590) < 0.0002 && Math.abs(vsm.futureState.laneUnits - 200) < 1e-6 &&
+        Math.abs(vsm.futureState.unitsFreed - 1800) < 1e-6 && Math.abs(vsm.futureState.cashFreed - 630000) < 1e-6 &&
+        Math.abs(vsm.futureState.futureLeadTimeSec - 158570) < 1e-6 && Math.abs(vsm.futureState.futurePcePct - 0.1072) < 0.0002,
+      detail: 'Current LT=' + vsm.currentLeadTimeSec + 's (PCE ' + vsm.currentPcePct.toFixed(4) + '%) -> Future LT=' + vsm.futureState.futureLeadTimeSec + 's (PCE ' + vsm.futureState.futurePcePct.toFixed(4) + '%), Cash Freed=$' + vsm.futureState.cashFreed.toLocaleString()
+    });
+
+    // Enterprise & 30-Skill Toolkit Checks
+    var fmea = Calc.computeFMEA([{ station: 'S2', mode: 'Spindle', severity: 9, occurrence: 6, detection: 5 }]);
+    checks.push({ name: 'FMEA Risk Matrix (Skill 27)', pass: fmea.ranked[0].rpn === 270 && fmea.ranked[0].priority === 'HIGH', detail: 'RPN=' + fmea.ranked[0].rpn + ' (' + fmea.ranked[0].priority + ')' });
+
+    var spc = Calc.computeSPC({ lsl: 9.9, usl: 10.1, values: [10.00, 10.02, 9.99, 10.01, 10.00, 10.03, 9.98, 10.01, 10.02, 9.99] });
+    checks.push({ name: 'SPC Capability Cp/Cpk (Skills 09–10)', pass: spc.valid && Math.abs(spc.cpk - 1.40) < 0.03 && spc.verdict === 'Capable', detail: 'Cp=' + spc.cp.toFixed(2) + ', Cpk=' + spc.cpk.toFixed(2) + ' (' + spc.verdict + ')' });
+
+    var ss = Calc.computeSafetyStock({ avgDemand: 400, stdDemand: 30, avgLeadTime: 4, stdLeadTime: 0.5, serviceLevelPct: 95 });
+    checks.push({ name: 'Statistical Safety Stock & ROP (Skill 01)', pass: ss.safetyStock === 344 && ss.rop === 1944, detail: 'SS=' + ss.safetyStock + ' u, ROP=' + ss.rop + ' u' });
+
+    var sam = Calc.computeSAM({ totalTmu: 1200, pfdPct: 15, shiftHours: 8, lineEffPct: 85 });
+    checks.push({ name: 'PMTS / GSD / SAM (Skill 05)', pass: Math.abs(sam.sam - 0.828) < 1e-6, detail: 'SAM=' + sam.sam.toFixed(3) + ' min, Shift=' + Math.round(sam.shiftTargetAtEff) + ' u' });
+
+    var jr = Calc.computeJohnsonsRule([{ id: 'J1', m1: 3, m2: 6 }, { id: 'J2', m1: 5, m2: 2 }, { id: 'J3', m1: 1, m2: 4 }, { id: 'J4', m1: 6, m2: 7 }]);
+    checks.push({ name: "Johnson's Rule Scheduling (Skill 25)", pass: jr.makespan === 20, detail: 'Seq=' + jr.sequence.join('→') + ', Makespan=' + jr.makespan });
+
+    var aql = Calc.computeAQLPlan({ lotSize: 4500, aqlMajor: 1.5, aqlMinor: 4.0 });
+    checks.push({ name: 'ISO 2859-1 AQL Lookup (Skill 26)', pass: aql.codeLetter === 'L' && aql.sampleSize === 200 && aql.major.ac === 7, detail: 'Code ' + aql.codeLetter + ', n=' + aql.sampleSize + ', Ac/Re=' + aql.major.ac + '/' + aql.major.re });
+
+    var dcf = Calc.computeCapexDCF({ capex: 3000000, annualCashFlow: 900000, years: 5, discountRatePct: 12 });
+    checks.push({ name: 'CapEx 5-Year DCF NPV/IRR (Skill 18)', pass: dcf.approved && Math.abs(dcf.irrPct - 15.24) < 0.1, detail: 'NPV=' + Math.round(dcf.npv).toLocaleString() + ', IRR=' + dcf.irrPct.toFixed(2) + '%' });
+
+    var cv = Calc.computeCostVarianceAndMakeBuy({ units: 1000, stdQtyPerUnit: 2.5, stdPrice: 220, actualQty: 2680, actualPrice: 212, buyPrice: 450, inHouseFixed: 1200000, inHouseVar: 290 });
+    checks.push({ name: 'Standard Costing & Make-or-Buy (Skill 29)', pass: cv.mpv === -21440 && cv.muv === 39600 && cv.breakEvenQty === 7500, detail: 'MPV=' + cv.mpv + ', MUV=+' + cv.muv + ', Q*=' + cv.breakEvenQty });
+
+    var ni = Calc.computeNIOSH({ loadKg: 18, V: 75, H: 40, D: 25, A: 45, FM: 0.75, CM: 1.0 });
+    checks.push({ name: 'NIOSH Ergonomics RWL & LI (Skill 30)', pass: Math.abs(ni.LI - 1.95) < 0.02 && ni.risk === 'Elevated Risk', detail: 'RWL=' + ni.RWL.toFixed(2) + ' kg, LI=' + ni.LI.toFixed(2) + ' (' + ni.risk + ')' });
+
+    var passed = checks.filter(function (c) { return c.pass; }).length;
+    var badge = $('nav-val-badge');
+    if (badge) {
+      badge.textContent = passed + '/' + checks.length;
+      badge.className = 'nav-val-badge ' + (passed === checks.length ? 'pass' : 'fail');
+    }
+    $('validation-results').innerHTML = checks.map(function (c) {
+      return '<div class="test-case" data-status="' + (c.pass ? 'pass' : 'fail') + '">' +
+        '<div class="flex items-center gap-2"><span class="' + (c.pass ? 'badge-pass' : 'badge-fail') + '">' + (c.pass ? 'PASS' : 'FAIL') + '</span>' +
+        '<strong class="text-sm">' + escapeHtml(c.name) + '</strong></div>' +
+        '<div class="test-trace">' + escapeHtml(c.detail) + '</div></div>';
+    }).join('');
+  }
+
+  function renderDataTab() {
+    var ds = window.LineDiagDatasets && window.LineDiagDatasets[state.activeScenario];
+    if ($('data-dataset-heading')) {
+      $('data-dataset-heading').textContent = (ds ? ds.label : 'Active Station Dataset') + ' (' + state.csvStations.length + ' Stations)';
+    }
+    if ($('global-preset-select') && state.activeScenario) {
+      $('global-preset-select').value = state.activeScenario;
+    }
+    if ($('bn-preset-select') && state.activeScenario) {
+      $('bn-preset-select').value = state.activeScenario;
+    }
+    setInputVal('csv-paste-area', state.csvText);
+    $('data-preview-tbody').innerHTML = state.csvStations.map(function (s) {
+      return '<tr><td>' + escapeHtml(s.name) + '</td><td>' + s.cycleMin + '</td><td>' + s.breakdownMin + '</td><td>' + s.changeoverMin + '</td><td>' + s.defects + '</td><td>' + escapeHtml(s.downtimeReason) + '</td></tr>';
+    }).join('');
+  }
+
+  function safeRun(name, fn) {
+    try { fn(); } catch (err) { console.error('Render error in ' + name + ':', err); }
+  }
+
+  function renderAll() {
+    var oeeRes = Calc.computeOEE(state.oee);
+    var bnRes = Calc.computeBottleneck({ availableTimeSec: state.bnAvailableSec, demand: state.shiftDemand, stations: state.bnStations });
+    var rpwRes = Calc.computeRPW(state.rpwTasks, state.rpwTaktSec);
+    var tocRes = Calc.computeTOC(state.toc);
+
+    safeRun('TopKpis', function () { renderTopKpis(oeeRes, bnRes, rpwRes, tocRes); });
+    safeRun('Triage', function () { renderTriage(oeeRes, bnRes, rpwRes, tocRes); });
+    safeRun('OEE', function () { renderOEE(oeeRes); });
+    safeRun('Bottleneck', function () { renderBottleneck(bnRes); });
+    safeRun('RPW', function () { renderRPW(rpwRes); });
+    safeRun('TOC', function () { renderTOC(tocRes); });
+    safeRun('Kanban', renderKanban);
+    safeRun('LittlesLaw', renderLittlesLaw);
+    safeRun('SMED', renderSMED);
+    safeRun('VSM', renderVSM);
+    safeRun('Risk', renderRisk);
+    safeRun('Forecast', renderForecast);
+    safeRun('Damage', renderDamage);
+    safeRun('Workstudy', renderWorkstudy);
+    safeRun('QualityAdv', renderQualityAdv);
+    safeRun('FinanceSc', renderFinanceSc);
+    safeRun('ML', renderML);
+    safeRun('Validation', renderValidation);
+    safeRun('DataTab', renderDataTab);
+    safeRun('PrintReport', function () { populatePrintReport(false); });
+  }
+
+  function renderOffscreenChartDataUrl(cfg) {
+    if (typeof window.Chart !== 'function' || !cfg) return '';
+    var canvas = document.createElement('canvas');
+    canvas.width = 360;
+    canvas.height = 170;
+    var baseOpts = Object.assign({}, cfg.options || {});
+    var opts = Object.assign({}, baseOpts, {
+      responsive: false,
+      animation: false
+    });
+    try {
+      var tempChart = new window.Chart(canvas.getContext('2d'), {
+        type: cfg.type,
+        data: cfg.data,
+        options: opts
+      });
+      var url = canvas.toDataURL('image/png');
+      tempChart.destroy();
+      return url;
+    } catch (err) {
       return '';
     }
   }
 
-  // ===========================================================================
-  // MASTER RENDER PIPELINE
-  // ===========================================================================
-
-  function renderAll() {
-    const oeeRes = Calc.computeOEE(state.oee);
-    const bnRes = Calc.computeBottleneck({
-      availableTimeSec: state.bnAvailableSec,
-      demand: state.shiftDemand,
-      stations: state.stations
-    });
-    const rpwRes = Calc.computeRPW(state.rpwTasks, state.rpwTaktSec);
-    const tocRes = Calc.computeTOC(state.toc);
-    const kbRes = Calc.computeKanban(state.kanban);
-    const llBefore = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipBefore });
-    const llAfter = Calc.computeLittlesLaw({ throughput: state.littlesLaw.throughput, wip: state.littlesLaw.wipAfter });
-    const smedRes = Calc.computeSMED(state.smed);
-
-    // 1. Top KPI Strip
-    document.getElementById('kpi-oee').textContent = (oeeRes.OEE * 100).toFixed(1) + '%';
-    document.getElementById('kpi-oee-sub').textContent =
-      `A ${(oeeRes.A * 100).toFixed(1)}% · P ${(oeeRes.P * 100).toFixed(1)}% · Q ${(oeeRes.Q * 100).toFixed(1)}%`;
-
-    document.getElementById('kpi-bn').textContent = bnRes.bottleneck.name;
-    document.getElementById('kpi-bn-sub').textContent =
-      `${bnRes.bottleneck.cycleSec.toFixed(1)}s vs ${bnRes.taktSec.toFixed(1)}s Takt (${bnRes.bottleneck.utilPct.toFixed(1)}%)`;
-
-    document.getElementById('kpi-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
-    document.getElementById('kpi-eff-sub').textContent =
-      `${rpwRes.nActual} stations · Delay ${(rpwRes.balanceDelay * 100).toFixed(1)}%`;
-
-    document.getElementById('kpi-toc').textContent = '+$' + Number(tocRes.trapDiff.toFixed(2)).toLocaleString() + '/wk';
-    document.getElementById('kpi-toc-sub').textContent =
-      `Optimal T = $${Number(tocRes.optimal.totalT.toFixed(2)).toLocaleString()}/wk`;
-
-    // 2. Tabs & Print
-    renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes);
-    renderOEE(oeeRes);
-    renderBottleneck(bnRes);
-    renderRPW(rpwRes);
-    renderTOC(tocRes);
-    renderKanban(kbRes);
-    renderLittlesLaw(llBefore, llAfter);
-    renderSMED(smedRes);
-    renderDataTab();
-    runValidationSuite();
-    renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter, smedRes);
-
-    saveState();
-  }
-
-  function renderDiagnosis(oeeRes, bnRes, rpwRes, tocRes) {
-    const findings = Rules.generateDiagnosisFindings({
-      oeeInput: state.oee,
-      oeeRes: oeeRes,
-      bnRes: bnRes,
-      rpwRes: rpwRes,
-      tocRes: tocRes,
-      shiftDemand: state.shiftDemand,
-      rpwTaktSec: state.rpwTaktSec
+  function populatePrintReport(withCharts) {
+    var oeeRes = Calc.computeOEE(state.oee);
+    var bnRes = Calc.computeBottleneck({ availableTimeSec: state.bnAvailableSec, demand: state.shiftDemand, stations: state.bnStations });
+    var rpwRes = Calc.computeRPW(state.rpwTasks, state.rpwTaktSec);
+    var tocRes = Calc.computeTOC(state.toc);
+    var smedRes = Calc.computeSMED(state.smed);
+    var vsmRes = Calc.computeVSM(state.vsm);
+    var findings = Rules.generateDiagnosisFindings({
+      oeeInput: state.oee, oeeRes: oeeRes, bnRes: bnRes, rpwRes: rpwRes, tocRes: tocRes,
+      shiftDemand: state.shiftDemand, rpwTaktSec: state.rpwTaktSec
     });
 
-    const listEl = document.getElementById('diagnosis-list');
-    listEl.innerHTML = findings.map(function (f, i) {
-      return `
-        <article class="finding-card" data-finding-id="${escapeHtml(f.id)}">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <h3 class="text-xs font-bold text-slate-900">${i + 1}. ${escapeHtml(f.title)}</h3>
-            <div class="flex items-center gap-2">
-              <span class="badge ${f.badgeClass}">${escapeHtml(f.severity)}</span>
-              <button type="button" data-diag-tab="${escapeHtml(f.targetTab)}" class="link-blue no-print">Open Module →</button>
-            </div>
-          </div>
-          <p class="mt-1-5 font-mono text-11 text-slate-600">${escapeHtml(f.evidence)}</p>
-          <div class="mt-2-5 grid grid-cols-1 sm-grid-cols-2 gap-2 text-xs">
-            <div class="finding-cell">
-              <div class="text-10 font-bold uppercase text-slate-500">What's Going On</div>
-              <p class="mt-0-5 text-slate-700">${escapeHtml(f.whatsHappening)}</p>
-            </div>
-            <div class="finding-cell">
-              <div class="text-10 font-bold uppercase text-emerald-700">What To Do Next</div>
-              <p class="mt-0-5 text-slate-700">${escapeHtml(f.doNext)}</p>
-            </div>
-            <div class="finding-cell">
-              <div class="text-10 font-bold uppercase text-rose-700">What NOT To Do</div>
-              <p class="mt-0-5 text-slate-700">${escapeHtml(f.doNot)}</p>
-            </div>
-            <div class="finding-cell-gain">
-              <div class="text-10 font-bold uppercase text-emerald-900">Estimated Gain (units/shift)</div>
-              <p class="mt-0-5 font-semibold text-emerald-950">${escapeHtml(f.gain)}</p>
-            </div>
-          </div>
-        </article>
-      `;
+    $('print-date').textContent = 'Generated: ' + new Date().toISOString().slice(0, 10);
+    $('print-kpi-grid').innerHTML =
+      '<div class="print-kpi-box"><div class="text-10 uppercase">Line OEE</div><strong>' + (oeeRes.OEE * 100).toFixed(1) + '%</strong></div>' +
+      '<div class="print-kpi-box"><div class="text-10 uppercase">Bottleneck</div><strong>' + escapeHtml(bnRes.bottleneck ? bnRes.bottleneck.name : '—') + '</strong></div>' +
+      '<div class="print-kpi-box"><div class="text-10 uppercase">RPW Efficiency</div><strong>' + (rpwRes.valid ? (rpwRes.efficiency * 100).toFixed(1) + '%' : '—') + '</strong></div>' +
+      '<div class="print-kpi-box"><div class="text-10 uppercase">TOC Trap Saved</div><strong>$' + Math.round(tocRes.trapDiff).toLocaleString() + '</strong></div>';
+
+    $('print-findings').innerHTML = findings.slice(0, 4).map(function (f, i) {
+      return '<div class="print-finding-item"><strong>#' + (i + 1) + ' [' + escapeHtml(f.severity) + '] ' + escapeHtml(f.title) + ':</strong> ' + escapeHtml(f.doNext) + ' (' + escapeHtml(f.gain) + ')</div>';
     }).join('');
 
-    listEl.querySelectorAll('[data-diag-tab]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        switchTab(btn.dataset.diagTab);
-      });
-    });
-  }
-
-  // ===========================================================================
-  // TAB 2: OEE LOSS TREE, SIX BIG LOSSES, PARETO, & PER-RESULT MATH
-  // ===========================================================================
-
-  function renderOEE(res) {
-    // Sync inputs
-    setInputValueSafe('oee-shift', state.oee.shiftMin);
-    setInputValueSafe('oee-planned-stop', state.oee.plannedStopMin);
-    setInputValueSafe('oee-breakdown', state.oee.breakdownMin);
-    setInputValueSafe('oee-changeover', state.oee.changeoverMin);
-    setInputValueSafe('oee-ideal-ct', state.oee.idealCycleMin);
-    setInputValueSafe('oee-total-units', state.oee.totalUnits);
-    setInputValueSafe('oee-defects', state.oee.defects);
-
-    setInputValueSafe('oee-minor-stops', state.oee.minorStopsMin);
-    setInputValueSafe('oee-reduced-speed', state.oee.reducedSpeedMin);
-    setInputValueSafe('oee-startup-rejects', state.oee.startupRejects);
-    setInputValueSafe('oee-production-rejects', state.oee.productionRejects);
-
-    // Pillar values
-    document.getElementById('oee-val-a').textContent = (res.A * 100).toFixed(1) + '%';
-    document.getElementById('oee-val-p').textContent = (res.P * 100).toFixed(1) + '%';
-    document.getElementById('oee-val-q').textContent = (res.Q * 100).toFixed(1) + '%';
-    document.getElementById('oee-val-total').textContent = (res.OEE * 100).toFixed(1) + '%';
-
-    document.getElementById('oee-recovery-note').textContent =
-      `Halving breakdowns (${state.oee.breakdownMin}m → ${(state.oee.breakdownMin / 2).toFixed(1)}m) recovers ${res.savedMin.toFixed(1)} run minutes, yielding +${res.extraGoodUnits.toFixed(1)} extra sellable units/shift at current run rate.`;
-
-    // Per-result "Show the math" panels
-    const aLines = [
-      `Planned = ${state.oee.shiftMin} - ${state.oee.plannedStopMin} = ${res.plannedTime.toFixed(1)} min`,
-      `Run     = ${res.plannedTime.toFixed(1)} - (${state.oee.breakdownMin} + ${state.oee.changeoverMin}) = ${res.runTime.toFixed(1)} min`,
-      `A       = ${res.runTime.toFixed(1)} / ${res.plannedTime.toFixed(1)} = ${(res.A * 100).toFixed(2)}%`
-    ];
-    if (res.runTimeClamped) {
-      aLines.push(`Note: Unplanned downtime (${res.unplannedDown.toFixed(1)}m) > Planned Time (${res.plannedTime.toFixed(1)}m); Run Time clamped to 0.0 min.`);
-    }
-    document.getElementById('oee-math-a').textContent = aLines.join('\n');
-
-    const pLines = [
-      `Net Run = ${state.oee.idealCycleMin} * ${state.oee.totalUnits} = ${res.netRunTime.toFixed(1)} min`,
-      `P       = ${res.netRunTime.toFixed(1)} / ${res.runTime.toFixed(1)} = ${(res.P * 100).toFixed(2)}%`
-    ];
-    if (res.runTime <= 0) {
-      pLines.push('Note: Run Time is 0.0 min, so P defaults to 0.00%.');
-    } else if (res.performanceOver100) {
-      pLines.push(`Note: P > 100% (Net Run ${res.netRunTime.toFixed(1)}m > Run ${res.runTime.toFixed(1)}m); Speed Loss clamped to 0.0 min.`);
-    }
-    document.getElementById('oee-math-p').textContent = pLines.join('\n');
-
-    document.getElementById('oee-math-q').textContent = [
-      `Good = ${state.oee.totalUnits} - ${state.oee.defects} = ${res.goodUnits} units`,
-      `Q    = ${res.goodUnits} / ${state.oee.totalUnits} = ${(res.Q * 100).toFixed(2)}%`
-    ].join('\n');
-
-    document.getElementById('oee-math-total').textContent = [
-      `OEE   = ${res.A.toFixed(4)} * ${res.P.toFixed(4)} * ${res.Q.toFixed(4)} = ${(res.OEE * 100).toFixed(2)}%`,
-      `Check = ${res.fullyProdTime.toFixed(1)} / ${res.plannedTime.toFixed(1)} = ${(res.plannedTime > 0 ? (res.fullyProdTime / res.plannedTime) * 100 : 0).toFixed(2)}%`
-    ].join('\n');
-
-    const goodRate = res.runTime > 0 ? res.goodUnits / res.runTime : 0;
-    document.getElementById('oee-math-recovery').textContent = [
-      `savedMin       = ${state.oee.breakdownMin} * 0.5 = ${res.savedMin.toFixed(1)} min`,
-      `goodRatePerMin = ${res.goodUnits} / ${res.runTime.toFixed(1)} = ${goodRate.toFixed(4)} good units/min`,
-      `extraGoodUnits = ${res.savedMin.toFixed(1)} * ${goodRate.toFixed(4)} = +${res.extraGoodUnits.toFixed(2)} units/shift`
-    ].join('\n');
-
-    // Six Big Losses breakdown grid + math
-    const six = res.sixBigLosses;
-    const pctPlan = function (m) {
-      return res.plannedTime > 0 ? ((m / res.plannedTime) * 100).toFixed(1) + '%' : '0.0%';
-    };
-
-    const gridEl = document.getElementById('oee-six-losses-grid');
-    gridEl.innerHTML = `
-      <div class="loss-tile">
-        <div class="loss-tile-label">1. Breakdowns</div>
-        <div class="loss-tile-val">${six.breakdownsMin.toFixed(1)}m</div>
-        <div class="loss-tile-sub">${pctPlan(six.breakdownsMin)} of planned</div>
-      </div>
-      <div class="loss-tile">
-        <div class="loss-tile-label">2. Changeovers</div>
-        <div class="loss-tile-val">${six.changeoversMin.toFixed(1)}m</div>
-        <div class="loss-tile-sub">${pctPlan(six.changeoversMin)} of planned</div>
-      </div>
-      <div class="loss-tile">
-        <div class="loss-tile-label">3. Minor Stops</div>
-        <div class="loss-tile-val">${six.minorStopsMin.toFixed(1)}m</div>
-        <div class="loss-tile-sub">${pctPlan(six.minorStopsMin)} · ${escapeHtml(six.performanceSplitMode)}</div>
-      </div>
-      <div class="loss-tile">
-        <div class="loss-tile-label">4. Reduced Speed</div>
-        <div class="loss-tile-val">${six.reducedSpeedMin.toFixed(1)}m</div>
-        <div class="loss-tile-sub">${pctPlan(six.reducedSpeedMin)} · ${escapeHtml(six.performanceSplitMode)}</div>
-      </div>
-      <div class="loss-tile">
-        <div class="loss-tile-label">5. Production Rejects</div>
-        <div class="loss-tile-val">${six.productionRejectsMin.toFixed(1)}m</div>
-        <div class="loss-tile-sub">${pctPlan(six.productionRejectsMin)} · ${six.productionRejectsUnits.toFixed(1)} u</div>
-      </div>
-      <div class="loss-tile">
-        <div class="loss-tile-label">6. Startup Rejects</div>
-        <div class="loss-tile-val">${six.startupRejectsMin.toFixed(1)}m</div>
-        <div class="loss-tile-sub">${pctPlan(six.startupRejectsMin)} · ${six.startupRejectsUnits.toFixed(1)} u</div>
-      </div>
-      <div class="split-notes-box">
-        <div><strong>Speed Split (${escapeHtml(six.performanceSplitMode)}):</strong> ${escapeHtml(six.performanceSplitNote)}</div>
-        <div class="mt-0-5"><strong>Quality Split (${escapeHtml(six.qualitySplitMode)}):</strong> ${escapeHtml(six.qualitySplitNote)}</div>
-      </div>
-    `;
-
-    const reconSum =
-      six.breakdownsMin +
-      six.changeoversMin +
-      six.minorStopsMin +
-      six.reducedSpeedMin +
-      six.productionRejectsMin +
-      six.startupRejectsMin +
-      res.fullyProdTime;
-
-    const sixLines = [
-      `1. Breakdowns         = ${six.breakdownsMin.toFixed(1)} min (${pctPlan(six.breakdownsMin)})`,
-      `2. Changeovers        = ${six.changeoversMin.toFixed(1)} min (${pctPlan(six.changeoversMin)})`,
-      `3. Minor Stops        = ${six.minorStopsMin.toFixed(1)} min (${pctPlan(six.minorStopsMin)})`,
-      `4. Reduced Speed      = ${six.reducedSpeedMin.toFixed(1)} min (${pctPlan(six.reducedSpeedMin)})`,
-      `5. Production Rejects = ${six.productionRejectsMin.toFixed(1)} min (${pctPlan(six.productionRejectsMin)}, ${six.productionRejectsUnits.toFixed(1)} units)`,
-      `6. Startup Rejects    = ${six.startupRejectsMin.toFixed(1)} min (${pctPlan(six.startupRejectsMin)}, ${six.startupRejectsUnits.toFixed(1)} units)`,
-      ``,
-      `Speed Note  : ${six.performanceSplitNote}`,
-      `Quality Note: ${six.qualitySplitNote}`,
-      ``,
-      `Reconciliation: ${six.breakdownsMin.toFixed(1)} + ${six.changeoversMin.toFixed(1)} + ${six.minorStopsMin.toFixed(1)} + ${six.reducedSpeedMin.toFixed(1)} + ${six.productionRejectsMin.toFixed(1)} + ${six.startupRejectsMin.toFixed(1)} + ${res.fullyProdTime.toFixed(1)} (Fully Prod) = ${reconSum.toFixed(1)} min vs Planned ${res.plannedTime.toFixed(1)} min`
-    ];
-    if (res.runTimeClamped) {
-      sixLines.push(`Note: Run Time clamped at 0.0 min because unplanned downtime (${res.unplannedDown.toFixed(1)}m) > Planned Time (${res.plannedTime.toFixed(1)}m).`);
-    }
-    if (res.performanceOver100) {
-      sixLines.push(`Note: P > 100% overflow (${(res.netRunTime - res.runTime).toFixed(1)}m); Speed Loss clamped to 0.0 min.`);
-    }
-    document.getElementById('oee-math-six-losses').textContent = sixLines.join('\n');
-
-    // Chart 1: OEE Time Tree
-    destroyChart(chartOeeTree);
-    chartOeeTree = new Chart(document.getElementById('chart-oee-tree'), {
-      type: 'bar',
-      data: {
-        labels: ['Planned Time', 'Run Time', 'Net Run Time', 'Fully Productive'],
-        datasets: [{
-          label: 'Minutes',
-          data: [res.plannedTime, res.runTime, res.netRunTime, res.fullyProdTime],
-          backgroundColor: ['#94a3b8', '#3b82f6', '#0ea5e9', '#10b981'],
-          borderRadius: 6
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: { y: { beginAtZero: true, title: { display: true, text: 'Minutes' } } }
-      }
-    });
-
-    // Chart 2: CSV-backed Downtime Pareto reflecting manual OEE inputs
-    const pareto = Calc.computeDowntimePareto(state.stations, state.oee);
-    const hasParetoItems = pareto.items.length > 0;
-
-    destroyChart(chartOeePareto);
-    chartOeePareto = new Chart(document.getElementById('chart-oee-pareto'), buildParetoChartConfig(pareto));
-
-    const brkScale = pareto.csvBreakdown > 0 ? (pareto.manualBreakdown / pareto.csvBreakdown) : 0;
-    const chgScale = pareto.csvChangeover > 0 ? (pareto.manualChangeover / pareto.csvChangeover) : 0;
-    const paretoLines = [
-      `Manual Downtime = ${pareto.manualBreakdown.toFixed(1)} (Brk) + ${pareto.manualChangeover.toFixed(1)} (Chg) = ${pareto.totalDowntimeMin.toFixed(1)} min`,
-      `CSV Totals      = ${pareto.csvBreakdown.toFixed(1)} (Brk) + ${pareto.csvChangeover.toFixed(1)} (Chg) | Scale: Brk ×${brkScale.toFixed(2)}, Chg ×${chgScale.toFixed(2)}`
-    ];
-    if (hasParetoItems) {
-      pareto.items.forEach(function (item, idx) {
-        paretoLines.push(
-          `${idx + 1}. ${item.reason}: ${item.minutes.toFixed(1)} min (${item.pct.toFixed(1)}%, cum ${item.cumulativePct.toFixed(1)}%)`
-        );
-      });
-    } else {
-      paretoLines.push('No unplanned downtime minutes entered.');
-    }
-    document.getElementById('oee-math-pareto').textContent = paretoLines.join('\n');
-  }
-
-  // ===========================================================================
-  // TAB 3: BOTTLENECK FINDER
-  // ===========================================================================
-
-  function buildBottleneckStatusBadge(isBn, overTakt) {
-    if (isBn) return '<span class="badge badge-bn">BOTTLENECK</span>';
-    if (overTakt) return '<span class="badge badge-over-takt">OVER TAKT</span>';
-    return '<span class="badge badge-ok">OK</span>';
-  }
-
-  function renderBottleneck(bnRes) {
-    setInputValueSafe('bn-available-sec', state.bnAvailableSec);
-    setInputValueSafe('bn-demand', state.shiftDemand);
-
-    // 1. Bottleneck KPI Cards
-    document.getElementById('bn-val-takt').textContent = bnRes.taktSec.toFixed(1) + ' s';
-    document.getElementById('bn-val-takt-sub').textContent =
-      `${bnRes.taktMin.toFixed(3)} min/unit`;
-
-    document.getElementById('bn-val-station').textContent = bnRes.bottleneck.name;
-    const tieLabel = bnRes.tiedBottlenecks && bnRes.tiedBottlenecks.length > 1
-      ? ` (tie ×${bnRes.tiedBottlenecks.length})`
-      : '';
-    document.getElementById('bn-val-station-ct').textContent =
-      `${bnRes.bottleneck.cycleSec.toFixed(1)} s (${bnRes.bottleneck.cycleMin.toFixed(2)} m)${tieLabel}`;
-
-    const utilEl = document.getElementById('bn-val-util');
-    utilEl.textContent = bnRes.bottleneck.utilPct.toFixed(1) + '%';
-    utilEl.className = 'kpi-value-sm tabular-nums ' +
-      (bnRes.bottleneck.utilPct > 100 ? 'text-rose-700' : 'text-emerald-700');
-    document.getElementById('bn-val-util-sub').textContent =
-      bnRes.bottleneck.utilPct > 100 ? 'Exceeds Takt (>100%)' : 'Within Takt';
-
-    document.getElementById('bn-val-cap').textContent = `${bnRes.shiftCapacity} units`;
-    const gapEl = document.getElementById('bn-val-gap');
-    if (bnRes.capacityGap > 0) {
-      gapEl.textContent = `Gap: ${bnRes.capacityGap} units short`;
-      gapEl.className = 'kpi-sub font-mono tabular-nums text-rose-300';
-    } else if (bnRes.capacityGap < 0) {
-      gapEl.textContent = `Surplus: ${Math.abs(bnRes.capacityGap)} units`;
-      gapEl.className = 'kpi-sub font-mono tabular-nums text-emerald-300';
-    } else {
-      gapEl.textContent = 'Gap: 0 units (Balanced)';
-      gapEl.className = 'kpi-sub font-mono tabular-nums text-slate-300';
-    }
-
-    // 2. Station Table (patch in place if user is actively typing in a row to keep focus)
-    const tbody = document.getElementById('bn-station-tbody');
-    const editingInTable = document.activeElement && tbody.contains(document.activeElement);
-    const existingRows = tbody.querySelectorAll('tr[data-bn-row]');
-    const isBnRow = function (idx, r) {
-      return idx === bnRes.bottleneckIndex ||
-        (bnRes.bottleneck.cycleSec > 0 && Math.abs(r.cycleSec - bnRes.bottleneck.cycleSec) < 1e-9);
-    };
-
-    if (editingInTable && existingRows.length === bnRes.rows.length) {
-      bnRes.rows.forEach(function (r, idx) {
-        const tr = existingRows[idx];
-        const isBn = isBnRow(idx, r);
-        tr.className = isBn ? 'row-bottleneck' : '';
-        const utilCell = tr.querySelector('.bn-row-util');
-        utilCell.textContent = r.utilPct.toFixed(1) + '%';
-        utilCell.className = 'bn-row-util font-mono tabular-nums ' +
-          (r.overTakt ? 'font-bold text-rose-700' : 'text-slate-700');
-        tr.querySelector('.bn-row-cap').textContent = String(r.capPerShift);
-        tr.querySelector('.bn-row-status').innerHTML = buildBottleneckStatusBadge(isBn, r.overTakt);
-      });
-    } else {
-      tbody.innerHTML = bnRes.rows.map(function (r, idx) {
-        const isBn = isBnRow(idx, r);
-        return `
-          <tr data-bn-row="${idx}" class="${isBn ? 'row-bottleneck' : ''}">
-            <td>
-              <input type="text" value="${escapeHtml(r.name)}" data-st-idx="${idx}" aria-label="Station ${idx + 1} name" class="bn-name-input input-sm w-32 font-sans" />
-            </td>
-            <td>
-              <input type="number" min="0.1" step="1" value="${r.cycleSec}" data-st-idx="${idx}" aria-label="Station ${idx + 1} cycle time seconds" class="bn-ct-input input-sm w-16" />
-            </td>
-            <td class="bn-row-util font-mono tabular-nums ${r.overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">${r.utilPct.toFixed(1)}%</td>
-            <td class="bn-row-cap font-mono tabular-nums text-slate-700">${r.capPerShift}</td>
-            <td class="bn-row-status">${buildBottleneckStatusBadge(isBn, r.overTakt)}</td>
-            <td style="text-align:right;">
-              <button type="button" data-bn-del="${idx}" class="rpw-del-btn" title="Remove station">×</button>
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      tbody.querySelectorAll('.bn-name-input').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-          const i = Number(inp.dataset.stIdx);
-          const trimmed = inp.value.trim();
-          state.stations[i].name = trimmed || ('Station ' + (i + 1));
-          renderAll();
-        });
-      });
-
-      tbody.querySelectorAll('.bn-ct-input').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-          const i = Number(inp.dataset.stIdx);
-          const val = Calc.parseFiniteNum(inp.value);
-          if (val !== null && val > 0) {
-            state.stations[i].cycleSec = val;
-            state.stations[i].cycleMin = val / 60;
-            renderAll();
-          }
-        });
-      });
-
-      tbody.querySelectorAll('[data-bn-del]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          if (state.stations.length <= 1) {
-            showToast('Keep at least 1 station.');
-            return;
-          }
-          const i = Number(btn.dataset.bnDel);
-          state.stations.splice(i, 1);
-          renderAll();
-        });
-      });
-    }
-
-    // 3. "Show the math" Panel with Substituted Numbers
-    const bnPctExact = bnRes.taktSec > 0 ? (bnRes.bottleneck.cycleSec / bnRes.taktSec) * 100 : 0;
-    const mathLines = [
-      `Takt Time       = Available Time / Demand = ${bnRes.availableTimeSec.toLocaleString()} s / ${bnRes.demand} units = ${bnRes.taktSec.toFixed(2)} s/unit (${bnRes.taktMin.toFixed(3)} min/unit)`,
-      `Bottleneck      = max(Cycle Time) = ${bnRes.bottleneck.name} (Station #${bnRes.bottleneckStationNumber}) at ${bnRes.bottleneck.cycleSec.toFixed(1)} s/unit`,
-      `Utilization     = Cycle Time / Takt = ${bnRes.bottleneck.cycleSec.toFixed(1)} / ${bnRes.taktSec.toFixed(2)} = ${bnPctExact.toFixed(1)}%`,
-      `Shift Capacity  = floor(Available Time / Bottleneck CT) = floor(${bnRes.availableTimeSec.toLocaleString()} / ${bnRes.bottleneck.cycleSec.toFixed(1)}) = ${bnRes.shiftCapacity} units (raw: ${bnRes.rawShiftCapacity.toFixed(2)})`,
-      `Capacity Gap    = Demand - Shift Capacity = ${bnRes.demand} - ${bnRes.shiftCapacity} = ${bnRes.capacityGap} units${bnRes.capacityGap < 0 ? ' (' + Math.abs(bnRes.capacityGap) + ' units surplus)' : ''}`,
-      '',
-      'Per-Station Utilization & Shift Capacity:'
-    ];
-    bnRes.rows.forEach(function (r, idx) {
-      const marker = isBnRow(idx, r) ? ' [BOTTLENECK]' : r.overTakt ? ' [OVER TAKT]' : '';
-      mathLines.push(
-        `  ${idx + 1}. ${r.name}: ${r.cycleSec.toFixed(1)} s / ${bnRes.taktSec.toFixed(2)} s = ${r.utilPct.toFixed(1)}% | Cap = ${r.capPerShift} units${marker}`
-      );
-    });
-    document.getElementById('bn-math-panel').textContent = mathLines.join('\n');
-
-    // 4. Bar Chart with Bottleneck Highlight & Horizontal Takt Line
-    destroyChart(chartBn);
-    chartBn = new Chart(document.getElementById('chart-bn'), buildBottleneckChartConfig(bnRes));
-  }
-
-  // ===========================================================================
-  // TAB 4: LINE BALANCING (RPW - SKILL 06)
-  // ===========================================================================
-
-  function renderRPW(rpwRes) {
-    setInputValueSafe('rpw-takt', state.rpwTaktSec);
-    document.getElementById('rpw-val-n').textContent = `${rpwRes.nActual} / ${rpwRes.nMin}`;
-    document.getElementById('rpw-val-eff').textContent = (rpwRes.efficiency * 100).toFixed(1) + '%';
-    document.getElementById('rpw-val-delay').textContent = (rpwRes.balanceDelay * 100).toFixed(1) + '%';
-    document.getElementById('rpw-val-si').textContent = rpwRes.smoothnessIndex.toFixed(2);
-
-    // Clear warning if any single task exceeds Takt or precedence has a cycle
-    const warnEl = document.getElementById('rpw-warning-banner');
-    const warnMsgs = [];
-    if (rpwRes.hasOverTaktTasks) {
-      const list = rpwRes.overTaktTasks.map(function (t) {
-        return `${t.id} (${t.time}s)`;
-      }).join(', ');
-      warnMsgs.push(
-        `<strong>Warning — Task Exceeds Takt (${state.rpwTaktSec}s):</strong> ${escapeHtml(list)} ` +
-        `is longer than Takt time. Split work elements or run parallel stations to meet customer demand.`
-      );
-    }
-    if (rpwRes.hasCycleError) {
-      const cycList = rpwRes.unassignedTasks.map(function (t) { return t.id; }).join(', ');
-      warnMsgs.push(
-        `<strong>Precedence Cycle Warning:</strong> Could not assign ${escapeHtml(cycList)} due to circular predecessors.`
-      );
-    }
-    if (warnMsgs.length > 0) {
-      warnEl.innerHTML = warnMsgs.join('<br />');
-      warnEl.classList.remove('hidden');
-    } else {
-      warnEl.innerHTML = '';
-      warnEl.classList.add('hidden');
-    }
-
-    const rpwMap = new Map(rpwRes.rpwList.map(function (t) { return [t.id, t.rpw]; }));
-    const tbody = document.getElementById('rpw-tasks-tbody');
-    const editingInTable = document.activeElement && tbody.contains(document.activeElement);
-    const existingRows = tbody.querySelectorAll('tr[data-rpw-row]');
-
-    if (editingInTable && existingRows.length === state.rpwTasks.length) {
-      state.rpwTasks.forEach(function (t, idx) {
-        const tr = existingRows[idx];
-        const isOver = state.rpwTaktSec > 0 && t.time > state.rpwTaktSec;
-        tr.className = isOver ? 'row-bottleneck' : '';
-        tr.querySelector('.rpw-row-weight').textContent = String(rpwMap.get(t.id) || t.time);
-      });
-    } else {
-      tbody.innerHTML = state.rpwTasks.map(function (t, idx) {
-        const isOver = state.rpwTaktSec > 0 && t.time > state.rpwTaktSec;
-        return `
-          <tr data-rpw-row="${idx}" class="${isOver ? 'row-bottleneck' : ''}">
-            <td>
-              <input type="text" value="${escapeHtml(t.id)}" data-rpw-idx="${idx}" aria-label="Task ${idx + 1} name" class="rpw-id-inp input-sm w-16 font-mono font-bold" />
-            </td>
-            <td>
-              <input type="number" min="0.1" step="1" value="${t.time}" data-rpw-idx="${idx}" aria-label="Task ${idx + 1} time seconds" class="rpw-time-inp input-sm w-14" />
-            </td>
-            <td>
-              <input type="text" value="${escapeHtml((t.preds || []).join(','))}" data-rpw-idx="${idx}" placeholder="none" aria-label="Task ${idx + 1} predecessors" class="rpw-pred-inp input-sm w-24" />
-            </td>
-            <td class="rpw-row-weight font-mono text-slate-600 tabular-nums">${rpwMap.get(t.id) || t.time}</td>
-            <td style="text-align:right;">
-              <button type="button" data-rpw-del="${idx}" class="rpw-del-btn" title="Remove task">×</button>
-            </td>
-          </tr>
-        `;
-      }).join('');
-
-      tbody.querySelectorAll('.rpw-id-inp').forEach(function (inp) {
-        inp.addEventListener('change', function () {
-          const i = Number(inp.dataset.rpwIdx);
-          const oldId = state.rpwTasks[i].id;
-          const newId = inp.value.trim();
-          const duplicate = state.rpwTasks.some(function (task, idx) {
-            return idx !== i && task.id === newId;
-          });
-          if (!newId || duplicate) {
-            inp.value = oldId;
-            showToast('Task name must be non-empty and unique.');
-            return;
-          }
-          if (newId !== oldId) {
-            state.rpwTasks[i].id = newId;
-            state.rpwTasks.forEach(function (task) {
-              task.preds = (task.preds || []).map(function (p) { return p === oldId ? newId : p; });
-            });
-            renderAll();
-          }
-        });
-      });
-
-      tbody.querySelectorAll('.rpw-time-inp').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-          const i = Number(inp.dataset.rpwIdx);
-          const v = Calc.parseFiniteNum(inp.value);
-          if (v !== null && v > 0) {
-            state.rpwTasks[i].time = v;
-            renderAll();
-          }
-        });
-      });
-
-      tbody.querySelectorAll('.rpw-pred-inp').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-          const i = Number(inp.dataset.rpwIdx);
-          state.rpwTasks[i].preds = inp.value.split(/[,;\s]+/).map(function (s) { return s.trim(); }).filter(Boolean);
-          renderAll();
-        });
-      });
-
-      tbody.querySelectorAll('.rpw-del-btn').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          if (state.rpwTasks.length <= 1) {
-            showToast('Keep at least 1 task.');
-            return;
-          }
-          const i = Number(btn.dataset.rpwDel);
-          const remId = state.rpwTasks[i].id;
-          state.rpwTasks.splice(i, 1);
-          state.rpwTasks.forEach(function (t) {
-            t.preds = (t.preds || []).filter(function (p) { return p !== remId; });
-          });
-          renderAll();
-        });
-      });
-    }
-
-    document.getElementById('rpw-stations-list').innerHTML = rpwRes.stations.map(function (s) {
-      const overBadge = s.overTakt ? '<span class="badge badge-bn ml-1">OVER TAKT</span>' : '';
-      return `
-        <div class="rpw-station-row ${s.overTakt ? 'over-takt' : ''}">
-          <div>
-            <span class="font-bold text-slate-900">Station ${s.index}:</span>
-            <span class="ml-1 font-mono text-slate-700">${s.tasks.map(function (t) { return escapeHtml(t.id) + '(' + t.time + 's)'; }).join(' + ')}</span>
-            ${overBadge}
-          </div>
-          <div class="font-mono tabular-nums ${s.overTakt ? 'font-bold text-rose-700' : 'text-slate-700'}">
-            Load: ${s.load}s / ${state.rpwTaktSec}s (Idle: ${s.idle}s)
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    const maxLoad = rpwRes.stations.reduce(function (m, s) { return Math.max(m, s.load); }, 0);
-    const siTerms = rpwRes.stations.map(function (s) {
-      return `(${maxLoad} - ${s.load})²`;
-    }).join(' + ') || '0';
-    const rpwRankLine = rpwRes.sortedTasks.map(function (t) {
-      return `${t.id}=${t.rpw}`;
-    }).join(', ');
-    const stationSummaryLine = rpwRes.stations.map(function (s) {
-      return `S${s.index}=${s.tasks.map(function (t) { return t.id; }).join(',')} (${s.load}s)`;
-    }).join(' | ');
-
-    document.getElementById('rpw-math-panel').textContent = [
-      `RPW Ranking (desc)        = ${rpwRankLine}`,
-      `Total Work Time (∑t_i)    = ${rpwRes.totalWork} s | Takt Time = ${state.rpwTaktSec} s`,
-      `Theoretical Min Stations  = ceil(${rpwRes.totalWork} / ${state.rpwTaktSec}) = ${rpwRes.nMin}`,
-      `Assigned Stations (n)     = ${rpwRes.nActual} → ${stationSummaryLine}`,
-      `Line Efficiency (η)       = ∑t_i / (n × Takt) = ${rpwRes.totalWork} / (${rpwRes.nActual} × ${state.rpwTaktSec}) = ${(rpwRes.efficiency * 100).toFixed(1)}%`,
-      `Balance Delay (1 − η)     = 1 − ${rpwRes.efficiency.toFixed(4)} = ${(rpwRes.balanceDelay * 100).toFixed(1)}%`,
-      `Smoothness Index (SI)     = √(${siTerms}) = ${rpwRes.smoothnessIndex.toFixed(2)}`
-    ].join('\n');
-
-    destroyChart(chartRpw);
-    chartRpw = new Chart(document.getElementById('chart-rpw'), buildRPWChartConfig(rpwRes));
-  }
-
-  // ===========================================================================
-  // TAB 5: TOC PRODUCT MIX (SKILL 21)
-  // ===========================================================================
-
-  function formatQty(val) {
-    return String(Number(Number(val || 0).toFixed(2)));
-  }
-
-  function formatMoney(val) {
-    const rounded = Number(Number(val || 0).toFixed(2));
-    return rounded.toLocaleString(undefined, { maximumFractionDigits: 2 });
-  }
-
-  function renderTOC(tocRes) {
-    setInputValueSafe('toc-cap', state.toc.bottleneckCapMin);
-    setInputValueSafe('toc-oe', state.toc.operatingExpense);
-
-    const tbody = document.getElementById('toc-products-tbody');
-    const editingInTable = document.activeElement && tbody.contains(document.activeElement);
-    const existingRows = tbody.querySelectorAll('tr[data-toc-row]');
-
-    if (editingInTable && existingRows.length === state.toc.products.length) {
-      tocRes.enriched.forEach(function (p, idx) {
-        existingRows[idx].querySelector('.toc-row-tpm').textContent = '$' + p.tPerMin.toFixed(2);
-      });
-    } else {
-      tbody.innerHTML = tocRes.enriched.map(function (p, idx) {
-        return `
-          <tr data-toc-row="${idx}">
-            <td><input type="text" value="${escapeHtml(p.name)}" data-toc-i="${idx}" aria-label="Product ${idx + 1} name" class="toc-name-inp input-sm w-24 font-sans font-semibold" /></td>
-            <td><input type="number" min="0" step="1" value="${p.price}" data-toc-i="${idx}" data-toc-f="price" aria-label="Product ${idx + 1} price" class="toc-inp input-sm w-14" /></td>
-            <td><input type="number" min="0" step="1" value="${p.tvc}" data-toc-i="${idx}" data-toc-f="tvc" aria-label="Product ${idx + 1} material cost" class="toc-inp input-sm w-14" /></td>
-            <td><input type="number" min="0.1" step="0.5" value="${p.bnMin}" data-toc-i="${idx}" data-toc-f="bnMin" aria-label="Product ${idx + 1} bottleneck minutes" class="toc-inp input-sm w-14" /></td>
-            <td><input type="number" min="0" step="1" value="${p.demand}" data-toc-i="${idx}" data-toc-f="demand" aria-label="Product ${idx + 1} demand cap" class="toc-inp input-sm w-14" /></td>
-            <td class="toc-row-tpm font-mono text-emerald-700 tabular-nums font-semibold">$${p.tPerMin.toFixed(2)}</td>
-            <td style="text-align:right;"><button type="button" data-toc-del="${idx}" class="rpw-del-btn" title="Remove product">×</button></td>
-          </tr>
-        `;
-      }).join('');
-
-      tbody.querySelectorAll('.toc-name-inp').forEach(function (inp) {
-        inp.addEventListener('change', function () {
-          const i = Number(inp.dataset.tocI);
-          const nextName = inp.value.trim();
-          state.toc.products[i].name = nextName || ('Product ' + (i + 1));
-          renderAll();
-        });
-      });
-
-      tbody.querySelectorAll('.toc-inp').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-          const i = Number(inp.dataset.tocI);
-          const f = inp.dataset.tocF;
-          const v = Calc.parseFiniteNum(inp.value);
-          if (v !== null && (f === 'bnMin' ? v > 0 : v >= 0)) {
-            state.toc.products[i][f] = v;
-            renderAll();
-          }
-        });
-      });
-
-      tbody.querySelectorAll('[data-toc-del]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          if (state.toc.products.length <= 1) {
-            showToast('Keep at least 1 product.');
-            return;
-          }
-          const i = Number(btn.dataset.tocDel);
-          state.toc.products.splice(i, 1);
-          renderAll();
-        });
-      });
-    }
-
-    document.getElementById('toc-opt-t').textContent = '$' + formatMoney(tocRes.optimal.totalT) + '/wk';
-    document.getElementById('toc-opt-profit').textContent =
-      `Net Profit (T − OE): ${tocRes.optimal.netProfit >= 0 ? '+' : '-'}$${formatMoney(Math.abs(tocRes.optimal.netProfit))}/wk`;
-    document.getElementById('toc-opt-plan').textContent =
-      'Build: ' + tocRes.optimal.plan.map(function (p) { return p.name + ' = ' + formatQty(p.qty); }).join(' · ');
-
-    document.getElementById('toc-trap-t').textContent = '$' + formatMoney(tocRes.marginTrap.totalT) + '/wk';
-    document.getElementById('toc-trap-profit').textContent =
-      `Net Profit (T − OE): ${tocRes.marginTrap.netProfit >= 0 ? '+' : '-'}$${formatMoney(Math.abs(tocRes.marginTrap.netProfit))}/wk`;
-    document.getElementById('toc-trap-plan').textContent =
-      'Build: ' + tocRes.marginTrap.plan.map(function (p) { return p.name + ' = ' + formatQty(p.qty); }).join(' · ');
-
-    const alertEl = document.getElementById('toc-trap-alert');
-    if (tocRes.plansDiffer) {
-      const topM = tocRes.topMarginProduct;
-      const rankNote = topM && topM.tRank > 1
-        ? ` Highest-margin product ${escapeHtml(topM.name)} ($${formatMoney(topM.throughput)}/u) ranks #${topM.tRank}${topM.tRank === tocRes.enriched.length ? ' (last)' : ''} in throughput per bottleneck minute ($${topM.tPerMin.toFixed(2)}/min).`
-        : '';
-      const flipNote = (tocRes.marginTrap.netProfit < 0 && tocRes.optimal.netProfit > 0)
-        ? ' — flipping the plant from profitable to a net loss!'
-        : '.';
-      alertEl.className = 'mt-4 subbox-rose text-xs text-rose-950';
-      alertEl.innerHTML = `<strong>Margin Trap Detected:</strong> Ranking by unit margin leaves <strong>$${formatMoney(tocRes.trapDiff)}/wk</strong> on the table compared to TOC ranking${flipNote}${rankNote}`;
-    } else {
-      alertEl.className = 'mt-4 subbox-emerald text-xs text-emerald-950';
-      alertEl.innerHTML = '<strong>No Margin Trap:</strong> Under current numbers, unit-margin ranking matches TOC ranking.';
-    }
-
-    document.getElementById('toc-math-panel').textContent = [].concat(
-      tocRes.enriched.map(function (p) {
-        return `${p.name.padEnd(10)} | T = $${formatMoney(p.price)} − $${formatMoney(p.tvc)} = $${formatMoney(p.throughput)}/u | T/BN-Min = $${formatMoney(p.throughput)} / ${p.bnMin}m = $${p.tPerMin.toFixed(2)}/min (TOC Rank #${p.tRank})`;
-      }),
-      [
-        '',
-        `TOC Optimal Plan (${state.toc.bottleneckCapMin} min cap):`
-      ],
-      tocRes.optimal.plan.map(function (p) {
-        return `  • ${p.name}: ${formatQty(p.qty)} units × ${p.bnMin}m = ${formatQty(p.usedMin)}m → T = $${formatMoney(p.tContribution)}`;
-      }),
-      [
-        `  Total TOC Throughput = $${formatMoney(tocRes.optimal.totalT)} | Net Profit = $${formatMoney(tocRes.optimal.totalT)} − $${formatMoney(state.toc.operatingExpense)} = $${formatMoney(tocRes.optimal.netProfit)}`,
-        '',
-        'Unit-Margin Plan (Margin-Trap Order):'
-      ],
-      tocRes.marginTrap.plan.map(function (p) {
-        return `  • ${p.name}: ${formatQty(p.qty)} units × ${p.bnMin}m = ${formatQty(p.usedMin)}m → T = $${formatMoney(p.tContribution)}`;
-      }),
-      [
-        `  Total Margin-Plan Throughput = $${formatMoney(tocRes.marginTrap.totalT)} | Net Profit = $${formatMoney(tocRes.marginTrap.netProfit)}`,
-        `  Margin Trap Penalty          = $${formatMoney(tocRes.trapDiff)}/wk`
-      ]
-    ).join('\n');
-
-    destroyChart(chartToc);
-    chartToc = new Chart(document.getElementById('chart-toc'), {
-      type: 'bar',
-      data: {
-        labels: tocRes.enriched.map(function (p) { return p.name; }),
-        datasets: [
-          {
-            label: 'Unit Margin ($/unit)',
-            data: tocRes.enriched.map(function (p) { return p.throughput; }),
-            backgroundColor: '#94a3b8',
-            borderRadius: 6,
-            yAxisID: 'y'
-          },
-          {
-            label: 'Throughput / BN Min ($/min)',
-            data: tocRes.enriched.map(function (p) { return Number(p.tPerMin.toFixed(2)); }),
-            backgroundColor: '#10b981',
-            borderRadius: 6,
-            yAxisID: 'y1'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: '$/Unit' } },
-          y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: '$/BN Min' } }
-        }
-      }
-    });
-  }
-
-  // ===========================================================================
-  // TAB 6: KANBAN SIZING
-  // ===========================================================================
-
-  function renderKanban(kbRes) {
-    setInputValueSafe('kb-shift-demand', state.kanban.shiftDemand);
-    setInputValueSafe('kb-shift-hours', state.kanban.shiftHours);
-    setInputValueSafe('kb-lead-time', state.kanban.leadTimeHours);
-    setInputValueSafe('kb-bin-size', state.kanban.binSize);
-    setInputValueSafe('kb-safety-pct', state.kanban.safetyFactorPct);
-
-    const dph = kbRes.demandPerHour || 0;
-    const baseDemand = dph * state.kanban.leadTimeHours;
-    const safetyUnits = baseDemand * (state.kanban.safetyFactorPct / 100);
-    const maxWip = kbRes.cards * state.kanban.binSize;
-
-    document.getElementById('kb-derived-rate').textContent =
-      `${state.kanban.shiftDemand} units / ${state.kanban.shiftHours} h = ${dph.toFixed(2)} units/h`;
-
-    document.getElementById('kb-val-cards').textContent = `${kbRes.cards} cards`;
-    document.getElementById('kb-val-dph').textContent = `${dph.toFixed(1)} u/h`;
-    document.getElementById('kb-val-raw').textContent = kbRes.rawCards.toFixed(2);
-    document.getElementById('kb-val-max-wip').textContent = `${maxWip} units`;
-
-    document.getElementById('kb-math-panel').textContent = [
-      `Hourly Demand (D)  = Shift Demand / Shift Length = ${state.kanban.shiftDemand} / ${state.kanban.shiftHours} = ${dph.toFixed(2)} units/h`,
-      `Safety Factor (a)  = ${state.kanban.safetyFactorPct}% = ${(state.kanban.safetyFactorPct / 100).toFixed(2)}`,
-      `Lead-Time Demand   = D × L = ${dph.toFixed(2)} × ${state.kanban.leadTimeHours} = ${baseDemand.toFixed(2)} units`,
-      `With Safety Buffer = D × L × (1 + a) = ${baseDemand.toFixed(2)} × ${(1 + state.kanban.safetyFactorPct / 100).toFixed(2)} = ${(baseDemand + safetyUnits).toFixed(2)} units`,
-      `Raw Kanban Cards   = (D × L × (1 + a)) / C = ${(baseDemand + safetyUnits).toFixed(2)} / ${state.kanban.binSize} = ${kbRes.rawCards.toFixed(2)}`,
-      `Kanban Cards (N)   = ceil(${kbRes.rawCards.toFixed(2)}) = ${kbRes.cards} cards`,
-      `Max Loop WIP       = N × C = ${kbRes.cards} × ${state.kanban.binSize} = ${maxWip} units`
-    ].join('\n');
-
-    destroyChart(chartKb);
-    chartKb = new Chart(document.getElementById('chart-kb'), {
-      type: 'bar',
-      data: {
-        labels: ['Lead-Time Demand (D×L)', 'Safety Buffer (D×L×a)', 'Authorized WIP (N×C)'],
-        datasets: [{
-          label: 'Units',
-          data: [Number(baseDemand.toFixed(2)), Number(safetyUnits.toFixed(2)), maxWip],
-          backgroundColor: ['#0f172a', '#f59e0b', '#10b981'],
-          borderRadius: 6
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        plugins: { legend: { display: false } },
-        scales: { y: { beginAtZero: true, title: { display: true, text: 'Units' } } }
-      }
-    });
-  }
-
-  // ===========================================================================
-  // TAB 7: LITTLE'S LAW (BEFORE / AFTER WIP COMPARISON)
-  // ===========================================================================
-
-  function renderLittlesLaw(beforeRes, afterRes) {
-    setInputValueSafe('ll-throughput', state.littlesLaw.throughput);
-    setInputValueSafe('ll-wip-before', state.littlesLaw.wipBefore);
-    setInputValueSafe('ll-wip-after', state.littlesLaw.wipAfter);
-
-    const bLt = beforeRes.valid ? beforeRes.leadTime : 0;
-    const aLt = afterRes.valid ? afterRes.leadTime : 0;
-    const deltaWip = state.littlesLaw.wipAfter - state.littlesLaw.wipBefore;
-    const deltaLt = aLt - bLt;
-    const pctChange = bLt > 0 ? (deltaLt / bLt) * 100 : 0;
-
-    document.getElementById('ll-val-before-lt').textContent = `${bLt.toFixed(2)} h`;
-    document.getElementById('ll-val-before-wip').textContent = `WIP: ${state.littlesLaw.wipBefore} units`;
-    document.getElementById('ll-val-after-lt').textContent = `${aLt.toFixed(2)} h`;
-    document.getElementById('ll-val-after-wip').textContent = `WIP: ${state.littlesLaw.wipAfter} units`;
-
-    const deltaLtEl = document.getElementById('ll-val-delta-lt');
-    deltaLtEl.textContent = `${deltaLt > 0 ? '+' : ''}${deltaLt.toFixed(2)} h`;
-    deltaLtEl.className = 'kpi-value-sm tabular-nums ' + (deltaLt <= 0 ? 'text-emerald-700' : 'text-rose-700');
-    document.getElementById('ll-val-delta-pct').textContent =
-      `${pctChange <= 0 ? Math.abs(pctChange).toFixed(1) + '% faster' : '+' + pctChange.toFixed(1) + '% slower'}`;
-    document.getElementById('ll-val-delta-wip').textContent =
-      `${deltaWip > 0 ? '+' : ''}${deltaWip} units`;
-
-    const noteEl = document.getElementById('ll-summary-note');
-    if (deltaWip < 0) {
-      noteEl.className = 'mt-4 subbox-emerald text-xs text-emerald-950';
-      noteEl.innerHTML = `<strong>WIP Reduction Impact:</strong> Cutting WIP by <strong>${Math.abs(deltaWip)} units</strong> at ${state.littlesLaw.throughput} units/h shortens lead time from <strong>${bLt.toFixed(2)} h</strong> to <strong>${aLt.toFixed(2)} h</strong> (${Math.abs(pctChange).toFixed(1)}% reduction).`;
-    } else if (deltaWip > 0) {
-      noteEl.className = 'mt-4 subbox-rose text-xs text-rose-950';
-      noteEl.innerHTML = `<strong>WIP Increase Impact:</strong> Adding <strong>+${deltaWip} units</strong> of WIP lengthens lead time from ${bLt.toFixed(2)} h to ${aLt.toFixed(2)} h.`;
-    } else {
-      noteEl.className = 'mt-4 subbox-slate text-xs text-slate-700';
-      noteEl.innerHTML = `<strong>No WIP Change:</strong> Before and After WIP are both ${state.littlesLaw.wipBefore} units (${bLt.toFixed(2)} h lead time).`;
-    }
-
-    document.getElementById('ll-math-panel').textContent = [
-      `Formula        : Lead Time (L) = WIP / Throughput (TH)`,
-      `Throughput (TH): ${state.littlesLaw.throughput} units/h`,
-      `Before         : L_before = ${state.littlesLaw.wipBefore} / ${state.littlesLaw.throughput} = ${bLt.toFixed(2)} h`,
-      `After          : L_after  = ${state.littlesLaw.wipAfter} / ${state.littlesLaw.throughput} = ${aLt.toFixed(2)} h`,
-      `Comparison     : ΔWIP = ${state.littlesLaw.wipAfter} − ${state.littlesLaw.wipBefore} = ${deltaWip} units | ΔL = ${aLt.toFixed(2)} − ${bLt.toFixed(2)} = ${deltaLt.toFixed(2)} h (${pctChange.toFixed(1)}%)`
-    ].join('\n');
-
-    destroyChart(chartLl);
-    chartLl = new Chart(document.getElementById('chart-ll'), {
-      type: 'bar',
-      data: {
-        labels: ['Before WIP', 'After WIP'],
-        datasets: [
-          {
-            label: 'Lead Time (h)',
-            data: [Number(bLt.toFixed(2)), Number(aLt.toFixed(2))],
-            backgroundColor: '#2563eb',
-            borderRadius: 6,
-            yAxisID: 'y'
-          },
-          {
-            label: 'WIP (units)',
-            data: [state.littlesLaw.wipBefore, state.littlesLaw.wipAfter],
-            backgroundColor: '#0f172a',
-            borderRadius: 6,
-            yAxisID: 'y1'
-          }
-        ]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { type: 'linear', position: 'left', beginAtZero: true, title: { display: true, text: 'Lead Time (hours)' } },
-          y1: { type: 'linear', position: 'right', beginAtZero: true, grid: { drawOnChartArea: false }, title: { display: true, text: 'WIP (units)' } }
-        }
-      }
-    });
-  }
-
-  // ===========================================================================
-  // TAB 8: SMED CHANGEOVER REDUCTION
-  // ===========================================================================
-
-  function renderSMED(smedRes) {
-    setInputValueSafe('smed-per-day', state.smed.changeoversPerDay);
-    setInputValueSafe('smed-days-yr', state.smed.workingDaysPerYear);
-
-    const tasksTbody = document.getElementById('smed-tasks-tbody');
-    const editingTasks = document.activeElement && tasksTbody.contains(document.activeElement);
-    const existingTaskRows = tasksTbody.querySelectorAll('tr[data-smed-task]');
-
-    if (editingTasks && existingTaskRows.length === smedRes.tasks.length) {
-      smedRes.tasks.forEach(function (t, idx) {
-        const netCell = existingTaskRows[idx].querySelector('.smed-net-int');
-        if (netCell) {
-          netCell.textContent = t.tag === 'External' ? '0.0 (Ext)' : t.afterMin.toFixed(1) + (t.improved ? '*' : '');
-          netCell.className = 'smed-net-int font-mono tabular-nums ' +
-            (t.tag === 'External' ? 'text-blue-700' : (t.improved ? 'font-bold text-emerald-700' : 'text-slate-700'));
-        }
-      });
-    } else {
-      tasksTbody.innerHTML = smedRes.tasks.map(function (t, idx) {
-        const netLabel = t.tag === 'External' ? '0.0 (Ext)' : t.afterMin.toFixed(1) + (t.improved ? '*' : '');
-        const netClass = t.tag === 'External'
-          ? 'text-blue-700'
-          : (t.improved ? 'font-bold text-emerald-700' : 'text-slate-700');
-        return `
-          <tr data-smed-task="${idx}">
-            <td class="font-mono text-slate-500">${idx + 1}</td>
-            <td><input type="text" value="${escapeHtml(t.name)}" data-smed-t="${idx}" aria-label="Changeover task ${idx + 1} name" class="smed-task-name input-sm w-44 font-sans" /></td>
-            <td><input type="number" min="0" step="0.5" value="${t.beforeMin}" data-smed-t="${idx}" aria-label="Changeover task ${idx + 1} minutes" class="smed-task-min input-sm w-16" /></td>
-            <td>
-              <select data-smed-t="${idx}" aria-label="Changeover task ${idx + 1} tag" class="smed-task-tag input-sm font-sans">
-                <option value="Internal" ${t.tag === 'Internal' ? 'selected' : ''}>Internal</option>
-                <option value="External" ${t.tag === 'External' ? 'selected' : ''}>External</option>
-              </select>
-            </td>
-            <td class="smed-net-int font-mono tabular-nums ${netClass}">${netLabel}</td>
-            <td style="text-align:right;"><button type="button" data-smed-del="${idx}" class="rpw-del-btn" title="Remove task">×</button></td>
-          </tr>
-        `;
-      }).join('');
-
-      tasksTbody.querySelectorAll('.smed-task-name').forEach(function (inp) {
-        inp.addEventListener('change', function () {
-          const i = Number(inp.dataset.smedT);
-          const nextName = inp.value.trim();
-          state.smed.tasks[i].name = nextName || ('Task ' + (i + 1));
-          state.smed.improvements.forEach(function (imp) {
-            if (imp.taskIndex === i) imp.taskName = state.smed.tasks[i].name;
-          });
-          renderAll();
-        });
-      });
-
-      tasksTbody.querySelectorAll('.smed-task-min').forEach(function (inp) {
-        inp.addEventListener('input', function () {
-          const i = Number(inp.dataset.smedT);
-          const v = Calc.parseFiniteNum(inp.value);
-          if (v !== null && v >= 0) {
-            state.smed.tasks[i].minutes = v;
-            renderAll();
-          }
-        });
-      });
-
-      tasksTbody.querySelectorAll('.smed-task-tag').forEach(function (sel) {
-        sel.addEventListener('change', function () {
-          const i = Number(sel.dataset.smedT);
-          state.smed.tasks[i].tag = sel.value === 'External' ? 'External' : 'Internal';
-          renderAll();
-        });
-      });
-
-      tasksTbody.querySelectorAll('[data-smed-del]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-          const delIdx = Number(btn.dataset.smedDel);
-          if (state.smed.tasks.length <= 1) {
-            showToast('At least one changeover task is required.');
-            return;
-          }
-          state.smed.tasks.splice(delIdx, 1);
-          state.smed.improvements = state.smed.improvements
-            .filter(function (imp) { return imp.taskIndex !== delIdx; })
-            .map(function (imp) {
-              const next = Object.assign({}, imp);
-              if (typeof next.taskIndex === 'number' && next.taskIndex > delIdx) {
-                next.taskIndex -= 1;
+    $('print-oee-summary').textContent =
+      'OEE: A=' + (oeeRes.A * 100).toFixed(1) + '% P=' + (oeeRes.P * 100).toFixed(1) + '% Q=' + (oeeRes.Q * 100).toFixed(1) + '% -> ' + (oeeRes.OEE * 100).toFixed(1) + '%\n' +
+      'Bottleneck: ' + (bnRes.bottleneck ? (bnRes.bottleneck.name + ' (' + bnRes.bottleneck.cycleSec + 's vs ' + bnRes.taktSec.toFixed(1) + 's Takt, Cap ' + bnRes.shiftCapacity + ')') : '—') + '\n' +
+      'SMED: ' + smedRes.totalBeforeMin + 'm -> ' + smedRes.afterImprovementsMin + 'm (' + smedRes.percentSaved.toFixed(1) + '% saved, ' + Math.round(smedRes.hoursRecoveredPerYear) + ' h/yr)\n' +
+      'VSM: Lead Time ' + (vsmRes.valid ? Math.round(vsmRes.currentLeadTimeSec).toLocaleString() + 's -> ' + Math.round(vsmRes.futureState.futureLeadTimeSec).toLocaleString() + 's (Cash Freed $' + Math.round(vsmRes.futureState.cashFreed).toLocaleString() + ')' : '—');
+
+    if (withCharts) {
+      var pareto = Calc.computeDowntimePareto(state.csvStations, state.oee);
+      var printChartConfigs = [
+        {
+          title: 'Downtime Pareto (min)',
+          cfg: {
+            type: 'bar',
+            data: {
+              labels: pareto.items.map(function (it) { return it.reason.length > 18 ? it.reason.slice(0, 17) + '…' : it.reason; }),
+              datasets: [
+                { label: 'Downtime (min)', data: pareto.items.map(function (it) { return it.minutes; }), backgroundColor: '#e11d48', borderRadius: 4 },
+                { type: 'line', label: 'Cum %', data: pareto.items.map(function (it) { return Number(it.cumPct.toFixed(1)); }), borderColor: '#f59e0b', yAxisID: 'y1', borderWidth: 2, pointRadius: 2 }
+              ]
+            },
+            options: {
+              scales: {
+                y: { beginAtZero: true },
+                y1: { position: 'right', min: 0, max: 100, grid: { drawOnChartArea: false } }
               }
-              return next;
-            });
-          renderAll();
-        });
+            }
+          }
+        },
+        bnRes.valid ? {
+          title: 'Bottleneck vs. Takt (s)',
+          cfg: {
+            type: 'bar',
+            data: {
+              labels: bnRes.stations.map(function (s) { return s.name.split(' ')[0]; }),
+              datasets: [
+                { label: 'CT (s)', data: bnRes.stations.map(function (s) { return s.cycleSec; }), backgroundColor: bnRes.stations.map(function (s) { return s.isOverTakt && s.isAtMax ? '#e11d48' : (s.isOverTakt ? '#f59e0b' : '#10b981'); }) },
+                { type: 'line', label: 'Takt', data: bnRes.stations.map(function () { return bnRes.taktSec; }), borderColor: '#2563eb', borderDash: [5, 3], pointRadius: 0 }
+              ]
+            },
+            options: { scales: { y: { beginAtZero: true } } }
+          }
+        } : null,
+        rpwRes.valid ? {
+          title: 'RPW Station Load (s)',
+          cfg: {
+            type: 'bar',
+            data: {
+              labels: rpwRes.stations.map(function (s) { return 'S' + s.index; }),
+              datasets: [
+                { label: 'Load (s)', data: rpwRes.stations.map(function (s) { return s.load; }), backgroundColor: '#2563eb' },
+                { type: 'line', label: 'Takt', data: rpwRes.stations.map(function () { return state.rpwTaktSec; }), borderColor: '#e11d48', borderDash: [5, 3], pointRadius: 0 }
+              ]
+            },
+            options: { scales: { y: { beginAtZero: true } } }
+          }
+        } : null
+      ].filter(Boolean);
+
+      var chartImgs = printChartConfigs.map(function (item) {
+        var url = renderOffscreenChartDataUrl(item.cfg);
+        if (!url) return '';
+        return '<div class="print-chart-card"><div class="print-chart-title">' + escapeHtml(item.title) + '</div><img class="print-chart-img" src="' + url + '" alt="' + escapeHtml(item.title) + '"/></div>';
+      }).join('');
+      $('print-charts-grid').innerHTML = chartImgs || '<div class="text-10">Open any module tab before printing to embed live chart snapshots.</div>';
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Event Binding
+  // -------------------------------------------------------------------------
+  function bindEvents() {
+    document.querySelectorAll('.tab-btn').forEach(function (btn) {
+      btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
+    });
+
+    $('btn-reset-sample').addEventListener('click', function () {
+      var curTab = state.activeTab;
+      state = createDefaultState();
+      state.activeTab = curTab;
+      try { if (window.localStorage) window.localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+      if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+      updateSavePill();
+      renderAll();
+      showToast('Restored textbook sample dataset.');
+    });
+
+    if ($('btn-theme-toggle')) {
+      $('btn-theme-toggle').addEventListener('click', function () {
+        applyTheme(isDarkTheme() ? 'light' : 'dark');
+        renderAll();
+      });
+    }
+    if ($('btn-mobile-menu')) {
+      $('btn-mobile-menu').addEventListener('click', function () {
+        $('app-sidebar').classList.toggle('open');
+        $('sidebar-backdrop').classList.toggle('hidden');
+      });
+    }
+    if ($('sidebar-backdrop')) {
+      $('sidebar-backdrop').addEventListener('click', closeSidebar);
+    }
+
+    // What-If Range Sliders
+    if ($('oee-breakdown-range')) {
+      $('oee-breakdown-range').addEventListener('input', function () {
+        state.oee.breakdownMin = Number(this.value) || 0;
+        persistState();
+        renderAll();
+      });
+    }
+    if ($('bn-demand-range')) {
+      $('bn-demand-range').addEventListener('input', function () {
+        state.shiftDemand = Number(this.value) || 1;
+        persistState();
+        renderAll();
+      });
+    }
+    if ($('kb-safety-range')) {
+      $('kb-safety-range').addEventListener('input', function () {
+        state.kanban.safetyFactorPct = Number(this.value) || 0;
+        persistState();
+        renderAll();
+      });
+    }
+    if ($('vsm-fifo-hours-range')) {
+      $('vsm-fifo-hours-range').addEventListener('input', function () {
+        state.vsm.fifoHours = Number(this.value) || 0.5;
+        persistState();
+        renderAll();
       });
     }
 
-    const impsTbody = document.getElementById('smed-improvements-tbody');
-    const editingImps = document.activeElement && impsTbody.contains(document.activeElement);
-    const existingImpRows = impsTbody.querySelectorAll('tr[data-smed-imp]');
-
-    if (!(editingImps && existingImpRows.length === state.smed.improvements.length)) {
-      if (state.smed.improvements.length === 0) {
-        impsTbody.innerHTML = '<tr><td colspan="4" class="font-sans text-xs text-slate-500">No improvement overrides yet. Click "+ Add Improvement" to set a reduced task time.</td></tr>';
-      } else {
-        impsTbody.innerHTML = state.smed.improvements.map(function (imp, impIdx) {
-          const matchedTaskIdx = Number.isInteger(imp.taskIndex) && imp.taskIndex >= 0 && imp.taskIndex < state.smed.tasks.length
-            ? imp.taskIndex
-            : Math.max(0, state.smed.tasks.findIndex(function (t) {
-                return imp.taskName && t.name.toLowerCase() === String(imp.taskName).trim().toLowerCase();
-              }));
-          const optionsHtml = state.smed.tasks.map(function (t, tIdx) {
-            const label = `${tIdx + 1}. ${t.name} (${t.minutes}m, ${t.tag})`;
-            return `<option value="${tIdx}" ${tIdx === matchedTaskIdx ? 'selected' : ''}>${escapeHtml(label)}</option>`;
-          }).join('');
-          return `
-            <tr data-smed-imp="${impIdx}">
-              <td>
-                <select data-imp-i="${impIdx}" aria-label="Improvement ${impIdx + 1} target task" class="smed-imp-task input-sm w-44 font-sans">${optionsHtml}</select>
-              </td>
-              <td><input type="number" min="0" step="0.5" value="${imp.newMinutes}" data-imp-i="${impIdx}" aria-label="Improvement ${impIdx + 1} new minutes" class="smed-imp-min input-sm w-16" /></td>
-              <td><input type="text" value="${escapeHtml(imp.note || '')}" data-imp-i="${impIdx}" aria-label="Improvement ${impIdx + 1} note" placeholder="Tooling / fix" class="smed-imp-note input-sm w-32 font-sans" /></td>
-              <td style="text-align:right;"><button type="button" data-imp-del="${impIdx}" class="rpw-del-btn" title="Remove improvement">×</button></td>
-            </tr>
-          `;
-        }).join('');
-
-        impsTbody.querySelectorAll('.smed-imp-task').forEach(function (sel) {
-          sel.addEventListener('change', function () {
-            const idx = Number(sel.dataset.impI);
-            const tIdx = Number(sel.value);
-            state.smed.improvements[idx].taskIndex = tIdx;
-            if (state.smed.tasks[tIdx]) {
-              state.smed.improvements[idx].taskName = state.smed.tasks[tIdx].name;
-            }
-            renderAll();
-          });
-        });
-
-        impsTbody.querySelectorAll('.smed-imp-min').forEach(function (inp) {
-          inp.addEventListener('input', function () {
-            const idx = Number(inp.dataset.impI);
-            const v = Calc.parseFiniteNum(inp.value);
-            if (v !== null && v >= 0) {
-              state.smed.improvements[idx].newMinutes = v;
-              renderAll();
-            }
-          });
-        });
-
-        impsTbody.querySelectorAll('.smed-imp-note').forEach(function (inp) {
-          inp.addEventListener('change', function () {
-            const idx = Number(inp.dataset.impI);
-            state.smed.improvements[idx].note = inp.value.trim();
-            renderAll();
-          });
-        });
-
-        impsTbody.querySelectorAll('[data-imp-del]').forEach(function (btn) {
-          btn.addEventListener('click', function () {
-            const idx = Number(btn.dataset.impDel);
-            state.smed.improvements.splice(idx, 1);
-            renderAll();
-          });
-        });
-      }
-    }
-
-    document.getElementById('smed-val-before').textContent = `${smedRes.totalBeforeMin.toFixed(1)} min`;
-    document.getElementById('smed-sub-before').textContent = `${smedRes.totalTasks} tasks (baseline)`;
-    document.getElementById('smed-val-ext').textContent = `${smedRes.externalCount} / ${smedRes.totalTasks}`;
-    document.getElementById('smed-sub-ext').textContent = `${smedRes.externalPct.toFixed(1)}% · ${smedRes.externalBeforeMin.toFixed(1)}m offline`;
-    document.getElementById('smed-val-conv').textContent = `${smedRes.afterConversionMin.toFixed(1)} min`;
-    document.getElementById('smed-val-after').textContent = `${smedRes.afterImprovementsMin.toFixed(1)} min`;
-    document.getElementById('smed-val-saved-min').textContent = `${smedRes.minutesSaved.toFixed(1)} min`;
-    document.getElementById('smed-val-saved-pct').textContent = `${smedRes.percentSaved.toFixed(1)}%`;
-    document.getElementById('smed-val-hours').textContent = `${Number(smedRes.hoursRecoveredPerYear.toFixed(1)).toLocaleString()} h`;
-    document.getElementById('smed-sub-hours').textContent = `${smedRes.changeoversPerDay}/day × ${smedRes.workingDaysPerYear} days`;
-    document.getElementById('smed-val-epq').textContent = `${smedRes.epqReductionPct.toFixed(1)}%`;
-
-    const extNames = smedRes.tasks
-      .filter(function (t) { return t.tag === 'External'; })
-      .map(function (t) { return `${t.name} (${t.beforeMin}m)`; })
-      .join(' + ') || 'None';
-    const convTerms = smedRes.tasks
-      .filter(function (t) { return t.tag === 'Internal'; })
-      .map(function (t) { return `${t.beforeMin}m`; })
-      .join(' + ') || '0m';
-    const impTerms = smedRes.tasks
-      .filter(function (t) { return t.tag === 'Internal'; })
-      .map(function (t) { return t.improved ? `${t.afterMin}m*` : `${t.afterMin}m`; })
-      .join(' + ') || '0m';
-    const impList = smedRes.appliedImprovements.length > 0
-      ? smedRes.appliedImprovements.map(function (im) {
-          return `${im.taskName}: ${im.fromMin}m → ${im.newMinutes}m (${im.tag})`;
-        }).join('; ')
-      : 'None';
-    const epqRatio = smedRes.totalBeforeMin > 0 ? smedRes.afterImprovementsMin / smedRes.totalBeforeMin : 0;
-
-    document.getElementById('smed-math-panel').textContent = [
-      `Total Stoppage Before  = ∑(all tasks) = ${smedRes.totalBeforeMin.toFixed(1)} min (${smedRes.totalTasks} tasks)`,
-      `Moved to External      = ${smedRes.externalCount} / ${smedRes.totalTasks} = ${smedRes.externalPct.toFixed(1)}% → ${extNames} (${smedRes.externalBeforeMin.toFixed(1)} min offline)`,
-      `Internal After Conv.   = ${convTerms} = ${smedRes.afterConversionMin.toFixed(1)} min`,
-      `Improvements Applied   = ${impList}`,
-      `Internal After Imprv.  = ${impTerms} = ${smedRes.afterImprovementsMin.toFixed(1)} min`,
-      `Time Saved             = ${smedRes.totalBeforeMin.toFixed(1)} − ${smedRes.afterImprovementsMin.toFixed(1)} = ${smedRes.minutesSaved.toFixed(1)} min (${smedRes.percentSaved.toFixed(1)}%)`,
-      `Hours Recovered / Year = (${smedRes.minutesSaved.toFixed(1)} min × ${smedRes.changeoversPerDay}/day × ${smedRes.workingDaysPerYear} days) / 60 = ${smedRes.hoursRecoveredPerYear.toFixed(1)} h/yr`,
-      `EPQ Lot-Size Reduction = 1 − √(${smedRes.afterImprovementsMin.toFixed(1)} / ${smedRes.totalBeforeMin.toFixed(1)}) = 1 − √${epqRatio.toFixed(4)} = ${smedRes.epqReductionPct.toFixed(1)}%`
-    ].join('\n');
-
-    destroyChart(chartSmed);
-    chartSmed = new Chart(document.getElementById('chart-smed'), {
-      type: 'bar',
-      data: {
-        labels: ['Before (Baseline)', 'After Conversion (Stage 1)', 'After Improvements (Stage 2)'],
-        datasets: [{
-          label: 'Machine Stoppage (min)',
-          data: [
-            Number(smedRes.totalBeforeMin.toFixed(2)),
-            Number(smedRes.afterConversionMin.toFixed(2)),
-            Number(smedRes.afterImprovementsMin.toFixed(2))
-          ],
-          backgroundColor: ['#475569', '#d97706', '#10b981'],
-          borderRadius: 6
-        }]
-      },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        scales: {
-          y: { beginAtZero: true, title: { display: true, text: 'Minutes Stopped' } }
-        }
+    // Keyboard shortcuts: 1-9 switch modules, D toggles theme
+    document.addEventListener('keydown', function (e) {
+      var tag = (e.target && e.target.tagName || '').toLowerCase();
+      if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key >= '1' && e.key <= '9') {
+        var target = KEY_TAB_ORDER[Number(e.key) - 1];
+        if (target) switchTab(target);
+      } else if (e.key === 'd' || e.key === 'D') {
+        applyTheme(isDarkTheme() ? 'light' : 'dark');
+        renderAll();
+      } else if (e.key === 'r' || e.key === 'R') {
+        switchTab('risk');
+      } else if (e.key === 'f' || e.key === 'F') {
+        switchTab('forecast');
+      } else if (e.key === '$') {
+        switchTab('damage');
+      } else if (e.key === 'w' || e.key === 'W') {
+        switchTab('workstudy');
+      } else if (e.key === 'q' || e.key === 'Q') {
+        switchTab('quality-adv');
+      } else if (e.key === 'c' || e.key === 'C') {
+        switchTab('finance-sc');
+      } else if (e.key === 'm' || e.key === 'M') {
+        switchTab('ml');
       }
     });
-  }
 
-  // ===========================================================================
-  // TAB 7: DATA & CSV (WITH DOWNTIME_REASON SUPPORT)
-  // ===========================================================================
-
-  function buildStationsCsvText() {
-    const csvLines = ['station,cycle_time_min,breakdown_min,changeover_min,defects,downtime_reason'];
-    state.stations.forEach(function (s) {
-      csvLines.push([
-        escapeCsvCell(s.name),
-        escapeCsvCell(s.cycleMin),
-        escapeCsvCell(s.breakdownMin),
-        escapeCsvCell(s.changeoverMin),
-        escapeCsvCell(s.defects),
-        escapeCsvCell(s.downtimeReason || 'None')
-      ].join(','));
+    window.addEventListener('beforeprint', function () {
+      populatePrintReport(true);
     });
-    return csvLines.join('\n');
-  }
+    $('btn-print-report').addEventListener('click', function () {
+      populatePrintReport(true);
+      window.print();
+    });
 
-  function showCsvFeedback(isError, msg) {
-    const el = document.getElementById('csv-feedback-banner');
-    if (!el) return;
-    if (!msg) {
-      el.textContent = '';
-      el.classList.add('hidden');
-      return;
-    }
-    el.className = 'mt-3 text-xs ' + (isError ? 'subbox-rose text-rose-950' : 'subbox-emerald text-emerald-950');
-    el.textContent = msg;
-  }
+    $('btn-rerun-tests').addEventListener('click', function () {
+      renderValidation();
+      showToast('Validation suite re-run complete.');
+    });
 
-  function renderDataTab() {
-    const tbody = document.getElementById('data-preview-tbody');
-    tbody.innerHTML = state.stations.map(function (s) {
-      const reason = s.downtimeReason || 'None';
-      return `
-        <tr>
-          <td class="font-sans font-medium text-slate-900">${escapeHtml(s.name)}</td>
-          <td>${Number(s.cycleMin).toFixed(2)}</td>
-          <td>${s.breakdownMin}</td>
-          <td>${s.changeoverMin}</td>
-          <td>${s.defects}</td>
-          <td class="font-sans text-slate-700">${escapeHtml(reason)}</td>
-        </tr>
-      `;
-    }).join('');
-
-    document.getElementById('csv-paste-area').value = buildStationsCsvText();
-  }
-
-  function applyParsedStations(stations, syncOeeTotals) {
-    state.stations = stations;
-    if (syncOeeTotals) {
-      state.oee.breakdownMin = stations.reduce(function (a, s) { return a + s.breakdownMin; }, 0);
-      state.oee.changeoverMin = stations.reduce(function (a, s) { return a + s.changeoverMin; }, 0);
-      state.oee.defects = stations.reduce(function (a, s) { return a + s.defects; }, 0);
-    }
-    renderAll();
-  }
-
-  function applyCsvText(text) {
-    const result = Calc.parseStationCsv(text);
-    if (result.error) {
-      showCsvFeedback(true, 'CSV Import Error: ' + result.error);
-      showToast(result.error);
-      return;
-    }
-    applyParsedStations(result.stations, true);
-    const okMsg = `Imported ${result.stations.length} stations and updated OEE downtime, defects, Downtime Pareto, and Bottleneck Finder.`;
-    showCsvFeedback(false, okMsg);
-    showToast(okMsg);
-  }
-
-  function fetchSampleCsvAndApply(isReset, syncOeeTotals, onDone) {
-    if (typeof fetch !== 'function') {
-      if (onDone) onDone(false);
-      return;
-    }
-    fetch(SAMPLE_CSV_URL)
-      .then(function (resp) {
-        if (!resp.ok) throw new Error('HTTP ' + resp.status);
-        return resp.text();
-      })
-      .then(function (csvText) {
-        const parsed = Calc.parseStationCsv(csvText);
-        if (parsed.error || !parsed.stations.length) {
-          if (onDone) onDone(false);
-          return;
+    // Triage delegation
+    $('triage-symptoms').addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-symptom]');
+      if (!btn) return;
+      state.selectedSymptom = btn.dataset.symptom;
+      state.triageAnswers = {};
+      renderAll();
+    });
+    $('triage-questions-list').addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-qidx]');
+      if (!btn) return;
+      state.triageAnswers[Number(btn.dataset.qidx)] = btn.dataset.ans;
+      renderAll();
+    });
+    $('triage-go-btn').addEventListener('click', function () {
+      var oeeRes = Calc.computeOEE(state.oee);
+      var bnRes = Calc.computeBottleneck({ availableTimeSec: state.bnAvailableSec, demand: state.shiftDemand, stations: state.bnStations });
+      var route = Rules.resolveTriageRoute(state.selectedSymptom, state.triageAnswers, { state: state, oeeRes: oeeRes, bnRes: bnRes });
+      if (route && route.prefills) {
+        if (route.prefills.bnAvailableSec) state.bnAvailableSec = route.prefills.bnAvailableSec;
+        if (route.prefills.shiftDemand) state.shiftDemand = route.prefills.shiftDemand;
+        if (route.prefills.rpwTaktSec) state.rpwTaktSec = route.prefills.rpwTaktSec;
+        if (route.prefills.tocCapMin) state.toc.bottleneckCapMin = route.prefills.tocCapMin;
+        if (route.prefills.kanban) {
+          state.kanban.shiftDemand = route.prefills.kanban.shiftDemand;
+          state.kanban.shiftHours = route.prefills.kanban.shiftHours;
         }
-        // Only apply on startup if state is still unmodified default, or always on explicit load/reset
-        if (isReset || isUnmodifiedDefaultState(state)) {
-          applyParsedStations(parsed.stations, syncOeeTotals);
-          if (onDone) onDone(true, parsed.stations.length);
+        if (route.prefills.littlesLaw) {
+          state.littlesLaw.throughput = route.prefills.littlesLaw.throughput;
         }
-      })
-      .catch(function () {
-        /* Offline or file:// fallback: pre-populated getDefaultState() remains active */
-        if (onDone) onDone(false);
-      });
-  }
-
-  // ===========================================================================
-  // TAB 6: IN-APP VALIDATION SUITE (TEXTBOOK BENCHMARKS)
-  // ===========================================================================
-
-  function runValidationSuite() {
-    const def = getDefaultState();
-    const tests = [];
-
-    const oeeBench = Calc.computeOEE({
-      shiftMin: 480,
-      plannedStopMin: 30,
-      breakdownMin: 45,
-      changeoverMin: 25,
-      idealCycleMin: 1.2,
-      totalUnits: 260,
-      defects: 14
+        persistState();
+      }
+      if (this.dataset.targetTab) switchTab(this.dataset.targetTab);
     });
-    const oeePass =
-      Math.abs(oeeBench.A * 100 - 84.444) < 0.1 &&
-      Math.abs(oeeBench.P * 100 - 82.105) < 0.1 &&
-      Math.abs(oeeBench.Q * 100 - 94.615) < 0.1 &&
-      Math.abs(oeeBench.OEE * 100 - 65.60) < 0.1;
-
-    tests.push({
-      id: 'TEST-01 · Skill 24 OEE Benchmark',
-      pass: oeePass,
-      expected: 'A = 84.4%, P = 82.1%, Q = 94.6%, OEE = 65.6% (480m shift, 30m lunch, 45m brkdn, 25m chgovr, 1.2m CT, 260u, 14 def)',
-      actual: `A = ${(oeeBench.A * 100).toFixed(1)}%, P = ${(oeeBench.P * 100).toFixed(1)}%, Q = ${(oeeBench.Q * 100).toFixed(1)}%, OEE = ${(oeeBench.OEE * 100).toFixed(1)}% · Recovery = +${oeeBench.extraGoodUnits.toFixed(1)} good u/shift`,
-      loadTab: 'oee'
-    });
-
-    const rpwBench = Calc.computeRPW(def.rpwTasks, 42);
-    const rpwPass =
-      rpwBench.totalWork === 210 &&
-      rpwBench.nMin === 5 &&
-      rpwBench.nActual === 6 &&
-      Math.abs(rpwBench.efficiency * 100 - 83.33) < 0.1;
-
-    tests.push({
-      id: 'TEST-02 · Skill 06 RPW Line Balancing (14 Tasks, 42s Takt)',
-      pass: rpwPass,
-      expected: '∑t = 210s, N_min = 5, RPW Actual Stations = 6, Efficiency η = 83.3%, Balance Delay = 16.7%',
-      actual: `∑t = ${rpwBench.totalWork}s, N_min = ${rpwBench.nMin}, Actual = ${rpwBench.nActual}, η = ${(rpwBench.efficiency * 100).toFixed(1)}%, Delay = ${(rpwBench.balanceDelay * 100).toFixed(1)}%`,
-      loadTab: 'balancing'
-    });
-
-    const tocBench = Calc.computeTOC(def.toc);
-    const tocPass =
-      tocBench.optimal.totalT === 10800 &&
-      tocBench.marginTrap.totalT === 7200 &&
-      tocBench.optimal.netProfit === 1800 &&
-      tocBench.marginTrap.netProfit === -1800;
-
-    tests.push({
-      id: 'TEST-03 · Skill 21 TOC Mix & Margin Trap (2,400 min/wk)',
-      pass: tocPass,
-      expected: 'TOC T = $10,800 (+$1,800 profit) vs. Margin-Trap T = $7,200 (-$1,800 loss) → $3,600/wk gap',
-      actual: `TOC T = $${tocBench.optimal.totalT.toLocaleString()} ($${tocBench.optimal.netProfit.toLocaleString()}), Trap T = $${tocBench.marginTrap.totalT.toLocaleString()} ($${tocBench.marginTrap.netProfit.toLocaleString()}), Gap = $${tocBench.trapDiff.toLocaleString()}`,
-      loadTab: 'toc'
-    });
-
-    const passCount = tests.filter(function (t) { return t.pass; }).length;
-    const badge = document.getElementById('nav-val-badge');
-    badge.textContent = `${passCount}/${tests.length}`;
-    badge.className = 'nav-val-badge ' + (passCount === tests.length ? 'pass' : 'fail');
-
-    document.getElementById('validation-results').innerHTML = tests.map(function (t) {
-      return `
-        <div class="test-case" data-status="${t.pass ? 'pass' : 'fail'}">
-          <div class="flex flex-wrap items-center justify-between gap-2">
-            <div class="flex items-center gap-2">
-              <span class="${t.pass ? 'badge-pass' : 'badge-fail'}">${t.pass ? 'PASS' : 'FAIL'}</span>
-              <span class="text-xs font-bold text-slate-900">${escapeHtml(t.id)}</span>
-            </div>
-            <button type="button" data-goto="${escapeHtml(t.loadTab)}" class="val-goto-btn link-blue">Inspect Module →</button>
-          </div>
-          <div class="test-trace">
-            <div><span class="font-bold text-slate-500">Expected:</span> ${escapeHtml(t.expected)}</div>
-            <div><span class="font-bold text-slate-500">Computed:</span> ${escapeHtml(t.actual)}</div>
-          </div>
-        </div>
-      `;
-    }).join('');
-
-    document.querySelectorAll('.val-goto-btn').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        switchTab(btn.dataset.goto);
-      });
-    });
-  }
-
-  // ===========================================================================
-  // 1-PAGE PRINT SUMMARY (WITH DIAGNOSTIC CHARTS)
-  // ===========================================================================
-
-  let lastPrintSnapshot = null;
-
-  function refreshPrintCharts() {
-    if (!lastPrintSnapshot) return;
-    const snap = lastPrintSnapshot;
-    const pareto = Calc.computeDowntimePareto(state.stations, state.oee);
-    const charts = [
-      { title: 'Downtime Pareto (min)', url: renderOffscreenChartDataUrl(buildParetoChartConfig(pareto)) },
-      { title: 'Bottleneck CT vs. Takt (s)', url: renderOffscreenChartDataUrl(buildBottleneckChartConfig(snap.bnRes)) },
-      { title: 'RPW Station Load (s)', url: renderOffscreenChartDataUrl(buildRPWChartConfig(snap.rpwRes)) }
-    ];
-    const grid = document.getElementById('print-charts-grid');
-    if (!grid) return;
-    grid.innerHTML = charts.map(function (c) {
-      if (!c.url) return '';
-      return `
-        <div class="print-chart-card">
-          <div class="print-chart-title">${escapeHtml(c.title)}</div>
-          <img src="${c.url}" alt="${escapeHtml(c.title)}" class="print-chart-img" />
-        </div>
-      `;
-    }).join('');
-  }
-
-  function renderPrintSummary(oeeRes, bnRes, rpwRes, tocRes, kbRes, llBefore, llAfter, smedRes) {
-    lastPrintSnapshot = {
-      oeeRes: oeeRes,
-      bnRes: bnRes,
-      rpwRes: rpwRes,
-      tocRes: tocRes,
-      kbRes: kbRes,
-      llBefore: llBefore,
-      llAfter: llAfter,
-      smedRes: smedRes
-    };
-
-    document.getElementById('print-date').textContent = 'Date: ' + new Date().toISOString().slice(0, 10);
-    document.getElementById('print-kpi-grid').innerHTML = `
-      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">Line OEE</div><div class="font-mono text-sm font-bold">${(oeeRes.OEE * 100).toFixed(1)}%</div></div>
-      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">Constraint</div><div class="text-xs font-bold">${escapeHtml(bnRes.bottleneck.name)} (${bnRes.bottleneck.utilPct.toFixed(1)}%)</div></div>
-      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">RPW Efficiency</div><div class="font-mono text-sm font-bold">${(rpwRes.efficiency * 100).toFixed(1)}% (${rpwRes.nActual} st)</div></div>
-      <div class="print-kpi-box"><div class="text-10 uppercase text-slate-500">TOC Margin Gain</div><div class="font-mono text-sm font-bold">+$${formatMoney(tocRes.trapDiff)}/wk</div></div>
-    `;
-
-    const findings = Rules.generateDiagnosisFindings({
-      oeeInput: state.oee,
-      oeeRes: oeeRes,
-      bnRes: bnRes,
-      rpwRes: rpwRes,
-      tocRes: tocRes,
-      shiftDemand: state.shiftDemand,
-      rpwTaktSec: state.rpwTaktSec
-    });
-    document.getElementById('print-findings').innerHTML = findings.slice(0, 4).map(function (f, i) {
-      return `
-        <div class="print-finding-item">
-          <div class="flex items-center justify-between gap-2">
-            <strong class="text-11">${i + 1}. ${escapeHtml(f.title)}</strong>
-            <span class="badge ${f.badgeClass}">${escapeHtml(f.severity)}</span>
-          </div>
-          <div class="font-mono text-10 text-slate-700 mt-0-5">${escapeHtml(f.evidence)}</div>
-          <div class="text-10 mt-0-5"><strong>Do:</strong> ${escapeHtml(f.doNext)} | <strong>Avoid:</strong> ${escapeHtml(f.doNot)} | <strong>Est. Gain:</strong> ${escapeHtml(f.gain)}</div>
-        </div>
-      `;
-    }).join('');
-
-    const bLt = llBefore && llBefore.valid ? llBefore.leadTime.toFixed(2) : '0.00';
-    const aLt = llAfter && llAfter.valid ? llAfter.leadTime.toFixed(2) : '0.00';
-    const smedLine = smedRes
-      ? `\nSMED/EPQ: ${smedRes.totalBeforeMin.toFixed(0)}m->${smedRes.afterImprovementsMin.toFixed(0)}m (${smedRes.percentSaved.toFixed(1)}% cut) | ${smedRes.hoursRecoveredPerYear.toFixed(0)} h/yr | EPQ -${smedRes.epqReductionPct.toFixed(1)}%`
-      : '';
-    document.getElementById('print-oee-summary').textContent =
-      `OEE     : A=${(oeeRes.A * 100).toFixed(1)}% P=${(oeeRes.P * 100).toFixed(1)}% Q=${(oeeRes.Q * 100).toFixed(1)}% | Planned=${oeeRes.plannedTime}m Run=${oeeRes.runTime}m\n` +
-      `Takt/BN : Takt=${bnRes.taktSec.toFixed(1)}s | BN=${bnRes.bottleneck.cycleSec.toFixed(1)}s | Cap=${bnRes.shiftCapacity}u | Gap=${bnRes.capacityGap}u\n` +
-      `RPW/TOC : RPW Min=${rpwRes.nMin}, Actual=${rpwRes.nActual}, SI=${rpwRes.smoothnessIndex.toFixed(2)} | TOC Optimal=$${formatMoney(tocRes.optimal.totalT)}/wk\n` +
-      `Pull/WIP: Kanban=${kbRes.cards} cards (max ${kbRes.cards * state.kanban.binSize}u) | Little's Law=${bLt}h -> ${aLt}h` +
-      smedLine;
-
-    refreshPrintCharts();
-  }
-
-  // ===========================================================================
-  // NAVIGATION & EVENT WIRING
-  // ===========================================================================
-
-  function switchTab(tabId) {
-    document.querySelectorAll('.tab-panel').forEach(function (p) {
-      p.classList.add('hidden');
-    });
-    document.querySelectorAll('.tab-btn').forEach(function (b) {
-      b.classList.remove('active');
-    });
-    const panel = document.getElementById('tab-' + tabId);
-    const btn = document.querySelector('.tab-btn[data-tab="' + tabId + '"]');
-    if (panel) panel.classList.remove('hidden');
-    if (btn) btn.classList.add('active');
-
-    const tabCharts = {
-      oee: [chartOeeTree, chartOeePareto],
-      bottleneck: [chartBn],
-      balancing: [chartRpw],
-      toc: [chartToc],
-      kanban: [chartKb],
-      'littles-law': [chartLl],
-      smed: [chartSmed]
-    }[tabId];
-    if (tabCharts) {
-      tabCharts.forEach(function (ch) {
-        if (ch && typeof ch.resize === 'function') ch.resize();
+    if ($('hero-fix-btn')) {
+      $('hero-fix-btn').addEventListener('click', function () {
+        if (this.dataset.targetTab) switchTab(this.dataset.targetTab);
       });
     }
-  }
-
-  document.querySelectorAll('.tab-btn').forEach(function (btn) {
-    btn.addEventListener('click', function () {
-      switchTab(btn.dataset.tab);
+    if ($('hero-ml-pill')) {
+      $('hero-ml-pill').addEventListener('click', function () { switchTab('ml'); });
+    }
+    if ($('ml-jump-btn')) {
+      $('ml-jump-btn').addEventListener('click', function () {
+        if (this.dataset.targetTab) switchTab(this.dataset.targetTab);
+      });
+    }
+    $('diagnosis-list').addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-jump-tab]');
+      if (btn) switchTab(btn.dataset.jumpTab);
     });
-  });
 
-  // Required OEE inputs (7)
-  const oeeFieldMap = {
-    'oee-shift': 'shiftMin',
-    'oee-planned-stop': 'plannedStopMin',
-    'oee-breakdown': 'breakdownMin',
-    'oee-changeover': 'changeoverMin',
-    'oee-ideal-ct': 'idealCycleMin',
-    'oee-total-units': 'totalUnits',
-    'oee-defects': 'defects'
-  };
-  Object.entries(oeeFieldMap).forEach(function (entry) {
-    const id = entry[0];
-    const key = entry[1];
-    document.getElementById(id).addEventListener('input', function (e) {
-      const v = Calc.parseFiniteNum(e.target.value);
-      if (v !== null && v >= 0) {
-        state.oee[key] = v;
+    // OEE inputs
+    document.querySelectorAll('.oee-input, .oee-opt-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.oee.shiftMin = Number($('oee-shift').value) || 0;
+        state.oee.plannedStopMin = Number($('oee-planned-stop').value) || 0;
+        state.oee.breakdownMin = Number($('oee-breakdown').value) || 0;
+        state.oee.changeoverMin = Number($('oee-changeover').value) || 0;
+        state.oee.idealCycleMin = Number($('oee-ideal-ct').value) || 0.1;
+        state.oee.totalUnits = Number($('oee-total-units').value) || 0;
+        state.oee.defects = Number($('oee-defects').value) || 0;
+        state.oee.minorStopsMin = $('oee-minor-stops').value;
+        state.oee.reducedSpeedMin = $('oee-reduced-speed').value;
+        state.oee.startupRejects = $('oee-startup-rejects').value;
+        state.oee.productionRejects = $('oee-production-rejects').value;
+        renderAll();
+      });
+    });
+
+    // Bottleneck inputs
+    $('bn-available-sec').addEventListener('input', function () { state.bnAvailableSec = Number(this.value) || 1; renderAll(); });
+    $('bn-demand').addEventListener('input', function () { state.shiftDemand = Number(this.value) || 1; renderAll(); });
+    $('btn-bn-add').addEventListener('click', function () {
+      state.bnStations.push({ name: 'Station ' + (state.bnStations.length + 1), cycleSec: 40 });
+      renderAll();
+    });
+        function bindScenarioSelect(id) {
+      var el = $(id);
+      if (!el) return;
+      el.addEventListener('change', function () {
+        if (this.value) applyFactoryScenario(this.value);
+      });
+    }
+    bindScenarioSelect('global-preset-select');
+    bindScenarioSelect('bn-preset-select');
+    $('btn-bn-load-csv').addEventListener('click', function () {
+      state.bnStations = state.csvStations.map(function (s) { return { name: s.name, cycleSec: s.cycleSec }; });
+      renderAll();
+      showToast('Loaded stations from active CSV.');
+    });
+    $('bn-station-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      if (e.target.classList.contains('bn-st-name')) state.bnStations[idx].name = e.target.value;
+      if (e.target.classList.contains('bn-st-ct')) state.bnStations[idx].cycleSec = Number(e.target.value) || 1;
+      renderAll();
+    });
+    $('bn-station-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('bn-st-del') && state.bnStations.length > 1) {
+        state.bnStations.splice(Number(e.target.dataset.idx), 1);
         renderAll();
       }
     });
-  });
 
-  // Optional OEE Six Big Losses split inputs (4) — empty string clears back to null
-  const oeeOptionalFieldMap = {
-    'oee-minor-stops': 'minorStopsMin',
-    'oee-reduced-speed': 'reducedSpeedMin',
-    'oee-startup-rejects': 'startupRejects',
-    'oee-production-rejects': 'productionRejects'
-  };
-  Object.entries(oeeOptionalFieldMap).forEach(function (entry) {
-    const id = entry[0];
-    const key = entry[1];
-    document.getElementById(id).addEventListener('input', function (e) {
-      const raw = e.target.value.trim();
-      if (raw === '') {
-        state.oee[key] = null;
+    // RPW inputs
+    $('rpw-takt').addEventListener('input', function () { state.rpwTaktSec = Number(this.value) || 1; renderAll(); });
+    $('btn-rpw-add').addEventListener('click', function () {
+      state.rpwTasks.push({ id: 'T' + (state.rpwTasks.length + 1), time: 10, preds: [] });
+      renderAll();
+    });
+    $('rpw-tasks-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      if (e.target.classList.contains('rpw-id')) state.rpwTasks[idx].id = e.target.value.trim();
+      if (e.target.classList.contains('rpw-time')) state.rpwTasks[idx].time = Number(e.target.value) || 1;
+      if (e.target.classList.contains('rpw-preds')) state.rpwTasks[idx].preds = e.target.value.split(',').map(function (s) { return s.trim(); }).filter(Boolean);
+      renderAll();
+    });
+    $('rpw-tasks-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('rpw-del') && state.rpwTasks.length > 1) {
+        state.rpwTasks.splice(Number(e.target.dataset.idx), 1);
         renderAll();
+      }
+    });
+
+    // TOC inputs
+    $('toc-cap').addEventListener('input', function () { state.toc.bottleneckCapMin = Number(this.value) || 1; renderAll(); });
+    $('toc-oe').addEventListener('input', function () { state.toc.operatingExpense = Number(this.value) || 0; renderAll(); });
+    $('btn-toc-add').addEventListener('click', function () {
+      state.toc.products.push({ name: 'SKU ' + (state.toc.products.length + 1), price: 80, materialCost: 35, bnMin: 10, demandCap: 100 });
+      renderAll();
+    });
+    $('toc-products-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      var p = state.toc.products[idx];
+      if (e.target.classList.contains('toc-name')) p.name = e.target.value;
+      if (e.target.classList.contains('toc-price')) p.price = Number(e.target.value) || 0;
+      if (e.target.classList.contains('toc-mat')) p.materialCost = Number(e.target.value) || 0;
+      if (e.target.classList.contains('toc-bn')) p.bnMin = Number(e.target.value) || 0.1;
+      if (e.target.classList.contains('toc-dem')) p.demandCap = Number(e.target.value) || 0;
+      renderAll();
+    });
+    $('toc-products-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('toc-del') && state.toc.products.length > 1) {
+        state.toc.products.splice(Number(e.target.dataset.idx), 1);
+        renderAll();
+      }
+    });
+
+    // Kanban & Little's Law
+    document.querySelectorAll('.kb-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.kanban.shiftDemand = Number($('kb-shift-demand').value) || 0;
+        state.kanban.shiftHours = Number($('kb-shift-hours').value) || 1;
+        state.kanban.leadTimeHours = Number($('kb-lead-time').value) || 0;
+        state.kanban.binSize = Number($('kb-bin-size').value) || 1;
+        state.kanban.safetyFactorPct = Number($('kb-safety-pct').value) || 0;
+        renderAll();
+      });
+    });
+    document.querySelectorAll('.ll-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.littlesLaw.throughput = Number($('ll-throughput').value) || 0.1;
+        state.littlesLaw.wipBefore = Number($('ll-wip-before').value) || 0;
+        state.littlesLaw.wipAfter = Number($('ll-wip-after').value) || 0;
+        renderAll();
+      });
+    });
+
+    // SMED
+    document.querySelectorAll('.smed-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.smed.changeoversPerDay = Number($('smed-per-day').value) || 0;
+        state.smed.workingDaysPerYear = Number($('smed-days-yr').value) || 0;
+        renderAll();
+      });
+    });
+    $('btn-smed-add-task').addEventListener('click', function () {
+      state.smed.tasks.push({ name: 'New Step', minutes: 5, tag: 'Internal' });
+      renderAll();
+    });
+    $('btn-smed-add-imp').addEventListener('click', function () {
+      state.smed.improvements.push({ taskName: '', newMinutes: 1, note: '' });
+      renderAll();
+    });
+    $('smed-tasks-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      if (e.target.classList.contains('smed-t-name')) state.smed.tasks[idx].name = e.target.value;
+      if (e.target.classList.contains('smed-t-min')) state.smed.tasks[idx].minutes = Number(e.target.value) || 0;
+      if (e.target.classList.contains('smed-t-tag')) state.smed.tasks[idx].tag = e.target.value;
+      renderAll();
+    });
+    $('smed-tasks-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('smed-t-del') && state.smed.tasks.length > 1) {
+        state.smed.tasks.splice(Number(e.target.dataset.idx), 1);
+        renderAll();
+      }
+    });
+    $('smed-improvements-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      if (e.target.classList.contains('smed-i-name')) state.smed.improvements[idx].taskName = e.target.value;
+      if (e.target.classList.contains('smed-i-min')) state.smed.improvements[idx].newMinutes = Number(e.target.value) || 0;
+      if (e.target.classList.contains('smed-i-note')) state.smed.improvements[idx].note = e.target.value;
+      renderAll();
+    });
+    $('smed-improvements-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('smed-i-del')) {
+        state.smed.improvements.splice(Number(e.target.dataset.idx), 1);
+        renderAll();
+      }
+    });
+
+    // STEP 8: Value Stream Math (VSM) events
+    document.querySelectorAll('.vsm-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.vsm.dailyDemand = Number($('vsm-demand').value) || 1;
+        state.vsm.availableSecPerDay = Number($('vsm-avail-sec').value) || 60;
+        state.vsm.unitCost = Number($('vsm-unit-cost').value) || 0;
+        state.vsm.fifoStageIndex = Number($('vsm-fifo-stage').value) || 0;
+        state.vsm.fifoHours = Number($('vsm-fifo-hours').value) || 0;
+        renderAll();
+      });
+    });
+    $('btn-vsm-add-stage').addEventListener('click', function () {
+      state.vsm.stages.push({ name: 'Stage ' + (state.vsm.stages.length + 1), vaCycleSec: 30, wipUnits: 400 });
+      renderAll();
+    });
+    $('vsm-stages-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      if (e.target.classList.contains('vsm-st-name')) state.vsm.stages[idx].name = e.target.value;
+      if (e.target.classList.contains('vsm-st-va')) state.vsm.stages[idx].vaCycleSec = Number(e.target.value) || 0;
+      if (e.target.classList.contains('vsm-st-wip')) state.vsm.stages[idx].wipUnits = Number(e.target.value) || 0;
+      renderAll();
+    });
+    $('vsm-stages-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('vsm-st-del') && state.vsm.stages.length > 1) {
+        state.vsm.stages.splice(Number(e.target.dataset.idx), 1);
+        if (state.vsm.fifoStageIndex >= state.vsm.stages.length) {
+          state.vsm.fifoStageIndex = state.vsm.stages.length - 1;
+        }
+        renderAll();
+      }
+    });
+
+    // Enterprise Control: Risk (FMEA/SPC), Forecast/Safety Stock, Damage Control
+    $('btn-fmea-add').addEventListener('click', function () {
+      state.fmea.push({ station: 'New Station', mode: 'New Failure Mode', severity: 6, occurrence: 4, detection: 4, action: '' });
+      persistState();
+      renderAll();
+    });
+    $('fmea-tbody').addEventListener('change', function (e) {
+      var idx = Number(e.target.dataset.idx);
+      if (!Number.isFinite(idx)) return;
+      var row = state.fmea[idx];
+      if (e.target.classList.contains('fmea-st')) row.station = e.target.value;
+      if (e.target.classList.contains('fmea-mode')) row.mode = e.target.value;
+      if (e.target.classList.contains('fmea-s')) row.severity = Number(e.target.value) || 1;
+      if (e.target.classList.contains('fmea-o')) row.occurrence = Number(e.target.value) || 1;
+      if (e.target.classList.contains('fmea-d')) row.detection = Number(e.target.value) || 1;
+      persistState();
+      renderAll();
+    });
+    $('fmea-tbody').addEventListener('click', function (e) {
+      if (e.target.classList.contains('fmea-del') && state.fmea.length > 1) {
+        state.fmea.splice(Number(e.target.dataset.idx), 1);
+        persistState();
+        renderAll();
+      }
+    });
+    document.querySelectorAll('.spc-input').forEach(function (el) {
+      el.addEventListener('change', function () {
+        state.spc.lsl = Number($('spc-lsl').value);
+        state.spc.usl = Number($('spc-usl').value);
+        state.spc.valuesText = $('spc-values').value;
+        persistState();
+        renderAll();
+      });
+    });
+    document.querySelectorAll('.fc-input').forEach(function (el) {
+      el.addEventListener('change', function () {
+        state.forecast.demandsText = $('fc-demands').value;
+        state.forecast.alpha = Number($('fc-alpha').value) || 0.3;
+        state.forecast.beta = Number($('fc-beta').value) || 0.2;
+        state.forecast.horizon = Number($('fc-horizon').value) || 3;
+        persistState();
+        renderAll();
+      });
+    });
+    document.querySelectorAll('.ss-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.safetyStock.avgDemand = Number($('ss-avg-d').value) || 0;
+        state.safetyStock.stdDemand = Number($('ss-std-d').value) || 0;
+        state.safetyStock.avgLeadTime = Number($('ss-avg-l').value) || 0;
+        state.safetyStock.stdLeadTime = Number($('ss-std-l').value) || 0;
+        state.safetyStock.serviceLevelPct = Number($('ss-service').value) || 95;
+        persistState();
+        renderAll();
+      });
+    });
+    document.querySelectorAll('.dmg-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.damage.marginPerUnit = Number($('dmg-margin').value) || 0;
+        state.damage.scrapCostPerUnit = Number($('dmg-scrap').value) || 0;
+        state.damage.overheadPerHour = Number($('dmg-overhead').value) || 0;
+        state.damage.shiftsPerYear = Number($('dmg-shifts').value) || 1;
+        persistState();
+        renderAll();
+      });
+    });
+
+    document.querySelectorAll('.ws-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.workstudy.totalTmu = Number($('sam-tmu').value) || 1;
+        state.workstudy.pfdPct = Number($('sam-pfd').value) || 0;
+        state.workstudy.shiftHours = Number($('sam-hrs').value) || 1;
+        state.workstudy.lineEffPct = Number($('sam-eff').value) || 1;
+        state.workstudy.loadKg = Number($('niosh-load').value) || 0;
+        state.workstudy.H = Number($('niosh-h').value) || 25;
+        state.workstudy.V = Number($('niosh-v').value) || 0;
+        state.workstudy.D = Number($('niosh-d').value) || 25;
+        state.workstudy.A = Number($('niosh-a').value) || 0;
+        state.workstudy.FM = Number($('niosh-fm').value) || 0.05;
+        persistState();
+        renderAll();
+      });
+    });
+    document.querySelectorAll('.qa-input, .rca-input').forEach(function (el) {
+      el.addEventListener('change', function () {
+        state.qualityAdv.lotSize = Number($('aql-lot').value) || 2;
+        state.qualityAdv.aqlMajor = Number($('aql-maj').value) || 1.5;
+        state.qualityAdv.aqlMinor = Number($('aql-min').value) || 4.0;
+        state.qualityAdv.ev = Number($('grr-ev').value) || 0;
+        state.qualityAdv.av = Number($('grr-av').value) || 0;
+        state.qualityAdv.pv = Number($('grr-pv').value) || 0.001;
+        state.qualityAdv.d2 = $('rca-d2').value;
+        state.qualityAdv.d3 = $('rca-d3').value;
+        state.qualityAdv.d5 = $('rca-d5').value;
+        persistState();
+        renderAll();
+      });
+    });
+    document.querySelectorAll('.fin-input').forEach(function (el) {
+      el.addEventListener('input', function () {
+        state.financeSc.capex = Number($('dcf-capex').value) || 1;
+        state.financeSc.annualCashFlow = Number($('dcf-cf').value) || 0;
+        state.financeSc.years = Number($('dcf-yrs').value) || 1;
+        state.financeSc.discountRatePct = Number($('dcf-rate').value) || 0;
+        state.financeSc.buyPrice = Number($('cv-buy').value) || 0;
+        state.financeSc.inHouseFixed = Number($('cv-fix').value) || 0;
+        state.financeSc.inHouseVar = Number($('cv-var').value) || 0;
+        state.financeSc.demandStd = Number($('bw-dstd').value) || 1;
+        state.financeSc.orderStd = Number($('bw-ostd').value) || 1;
+        state.financeSc.warehousesBefore = Number($('bw-w1').value) || 1;
+        state.financeSc.warehousesAfter = Number($('bw-w2').value) || 1;
+        persistState();
+        renderAll();
+      });
+    });
+
+    // CSV import/export
+    function applyCsv(text) {
+      var parsed = Calc.parseStationCsv(text);
+      var banner = $('csv-feedback-banner');
+      banner.classList.remove('hidden');
+      if (parsed.error) {
+        banner.className = 'mt-3 text-xs subbox-rose text-rose-950';
+        banner.textContent = parsed.error;
         return;
       }
-      const v = Calc.parseFiniteNum(raw);
-      if (v !== null && v >= 0) {
-        state.oee[key] = v;
-        renderAll();
-      }
-    });
-  });
-
-  // Bottleneck available time, demand, add station, & sample CSV load
-  document.getElementById('bn-available-sec').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v > 0) {
-      state.bnAvailableSec = v;
+      state.csvText = text;
+      state.csvStations = parsed.stations;
+      state.oee.breakdownMin = parsed.stations.reduce(function (s, r) { return s + r.breakdownMin; }, 0);
+      state.oee.changeoverMin = parsed.stations.reduce(function (s, r) { return s + r.changeoverMin; }, 0);
+      state.oee.defects = parsed.stations.reduce(function (s, r) { return s + r.defects; }, 0);
+      state.bnStations = parsed.stations.map(function (r) { return { name: r.name, cycleSec: r.cycleSec }; });
+      banner.className = 'mt-3 text-xs subbox-emerald text-emerald-950';
+      banner.textContent = 'Imported ' + parsed.stations.length + ' stations successfully.';
       renderAll();
     }
-  });
 
-  document.getElementById('bn-demand').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v > 0) {
-      state.shiftDemand = Math.trunc(v);
-      renderAll();
-    }
-  });
-
-  document.getElementById('btn-bn-add').addEventListener('click', function () {
-    const nextNum = state.stations.length + 1;
-    state.stations.push({
-      name: 'Station ' + nextNum,
-      cycleSec: 45,
-      cycleMin: 0.75,
-      breakdownMin: 0,
-      changeoverMin: 0,
-      defects: 0,
-      downtimeReason: 'None'
+    $('btn-apply-csv').addEventListener('click', function () { applyCsv($('csv-paste-area').value); });
+    $('csv-file-input').addEventListener('change', function (e) {
+      var file = e.target.files && e.target.files[0];
+      if (!file) return;
+      var reader = new FileReader();
+      reader.onload = function () { applyCsv(String(reader.result || '')); };
+      reader.readAsText(file);
     });
-    renderAll();
-    showToast('Added Station ' + nextNum + ' (45 s).');
-  });
-
-  document.getElementById('btn-bn-load-csv').addEventListener('click', function () {
-    fetchSampleCsvAndApply(true, false, function (ok, count) {
-      if (ok) {
-        showToast(`Loaded ${count} station cycle times from sample CSV.`);
-      } else {
-        applyParsedStations(getDefaultState().stations, false);
-        showToast('Loaded default 5-station sample cycle times.');
-      }
-    });
-  });
-
-  // RPW takt & add task
-  document.getElementById('rpw-takt').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v > 0) {
-      state.rpwTaktSec = v;
-      renderAll();
-    }
-  });
-
-  document.getElementById('btn-rpw-add').addEventListener('click', function () {
-    const existingIds = new Set(state.rpwTasks.map(function (t) { return t.id; }));
-    let idx = state.rpwTasks.length + 1;
-    let newId = 'T' + idx;
-    while (existingIds.has(newId)) {
-      idx++;
-      newId = 'T' + idx;
-    }
-    const lastId = state.rpwTasks.length ? state.rpwTasks[state.rpwTasks.length - 1].id : null;
-    state.rpwTasks.push({ id: newId, time: 10, preds: lastId ? [lastId] : [] });
-    renderAll();
-    showToast('Added task ' + newId + '.');
-  });
-
-  // TOC cap, OE, & add product
-  document.getElementById('toc-cap').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v > 0) {
-      state.toc.bottleneckCapMin = v;
-      renderAll();
-    }
-  });
-
-  document.getElementById('toc-oe').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v >= 0) {
-      state.toc.operatingExpense = v;
-      renderAll();
-    }
-  });
-
-  document.getElementById('btn-toc-add').addEventListener('click', function () {
-    const nextNum = state.toc.products.length + 1;
-    state.toc.products.push({
-      name: 'Product ' + String.fromCharCode(64 + Math.min(26, nextNum)),
-      price: 80,
-      tvc: 30,
-      demand: 100,
-      bnMin: 10
-    });
-    renderAll();
-    showToast('Added product to TOC mix.');
-  });
-
-  // Kanban sizing inputs
-  const kanbanFieldMap = {
-    'kb-shift-demand': { key: 'shiftDemand', min: 0, strictPositive: false },
-    'kb-shift-hours': { key: 'shiftHours', min: 0, strictPositive: true },
-    'kb-lead-time': { key: 'leadTimeHours', min: 0, strictPositive: false },
-    'kb-bin-size': { key: 'binSize', min: 0, strictPositive: true },
-    'kb-safety-pct': { key: 'safetyFactorPct', min: 0, strictPositive: false }
-  };
-  Object.entries(kanbanFieldMap).forEach(function (entry) {
-    const id = entry[0];
-    const cfg = entry[1];
-    document.getElementById(id).addEventListener('input', function (e) {
-      const v = Calc.parseFiniteNum(e.target.value);
-      if (v !== null && (cfg.strictPositive ? v > cfg.min : v >= cfg.min)) {
-        state.kanban[cfg.key] = v;
-        renderAll();
-      }
-    });
-  });
-
-  // Little's Law before/after inputs
-  const littlesFieldMap = {
-    'll-throughput': { key: 'throughput', strictPositive: true },
-    'll-wip-before': { key: 'wipBefore', strictPositive: false },
-    'll-wip-after': { key: 'wipAfter', strictPositive: false }
-  };
-  Object.entries(littlesFieldMap).forEach(function (entry) {
-    const id = entry[0];
-    const cfg = entry[1];
-    document.getElementById(id).addEventListener('input', function (e) {
-      const v = Calc.parseFiniteNum(e.target.value);
-      if (v !== null && (cfg.strictPositive ? v > 0 : v >= 0)) {
-        state.littlesLaw[cfg.key] = v;
-        renderAll();
-      }
-    });
-  });
-
-  // SMED inputs and add buttons
-  document.getElementById('smed-per-day').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v >= 0) {
-      state.smed.changeoversPerDay = v;
-      renderAll();
-    }
-  });
-
-  document.getElementById('smed-days-yr').addEventListener('input', function (e) {
-    const v = Calc.parseFiniteNum(e.target.value);
-    if (v !== null && v >= 0) {
-      state.smed.workingDaysPerYear = v;
-      renderAll();
-    }
-  });
-
-  document.getElementById('btn-smed-add-task').addEventListener('click', function () {
-    state.smed.tasks.push({
-      name: 'Task ' + (state.smed.tasks.length + 1),
-      minutes: 4,
-      tag: 'Internal'
-    });
-    renderAll();
-    showToast('Added changeover task.');
-  });
-
-  document.getElementById('btn-smed-add-imp').addEventListener('click', function () {
-    if (state.smed.tasks.length === 0) {
-      showToast('Add a changeover task first.');
-      return;
-    }
-    const intIdx = state.smed.tasks.findIndex(function (t) { return t.tag === 'Internal'; });
-    const targetIdx = intIdx >= 0 ? intIdx : 0;
-    const t = state.smed.tasks[targetIdx];
-    state.smed.improvements.push({
-      taskIndex: targetIdx,
-      taskName: t.name,
-      newMinutes: Math.max(0, Math.round(t.minutes / 2)),
-      note: ''
-    });
-    renderAll();
-    showToast('Added SMED improvement row.');
-  });
-
-  // CSV & Buttons
-  document.getElementById('csv-file-input').addEventListener('change', function (e) {
-    const file = e.target.files[0];
-    if (!file) return;
-    if (file.name && !/\.(csv|txt)$/i.test(file.name)) {
-      const extErr = `Unsupported file "${file.name}". Please choose a .csv (or .txt) station file.`;
-      showCsvFeedback(true, extErr);
-      showToast(extErr);
-      e.target.value = '';
-      return;
-    }
-    const reader = new FileReader();
-    reader.onload = function () {
-      applyCsvText(String(reader.result || ''));
-      e.target.value = '';
-    };
-    reader.onerror = function () {
-      const readErr = 'Could not read the selected file.';
-      showCsvFeedback(true, readErr);
-      showToast(readErr);
-      e.target.value = '';
-    };
-    reader.readAsText(file);
-  });
-
-  document.getElementById('btn-apply-csv').addEventListener('click', function () {
-    applyCsvText(document.getElementById('csv-paste-area').value);
-  });
-
-  document.getElementById('btn-download-csv').addEventListener('click', function () {
-    const text = buildStationsCsvText();
-    const blob = new Blob([text], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = 'line_diagnostic_stations.csv';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-    showCsvFeedback(false, `Exported ${state.stations.length} stations (with downtime reasons & defects) to line_diagnostic_stations.csv.`);
-    showToast('Exported station & downtime CSV.');
-  });
-
-  document.getElementById('btn-reset-sample').addEventListener('click', function () {
-    state = getDefaultState();
-    renderAll();
-    fetchSampleCsvAndApply(true, true);
-    showCsvFeedback(false, '');
-    showToast('Reset to 5-station automotive sample dataset.');
-  });
-
-  window.addEventListener('beforeprint', refreshPrintCharts);
-  document.getElementById('btn-print-report').addEventListener('click', function () {
-    refreshPrintCharts();
-    window.print();
-  });
-
-  document.getElementById('btn-rerun-tests').addEventListener('click', function () {
-    runValidationSuite();
-    showToast('Re-ran all 3 textbook benchmark tests.');
-  });
-
-  // Init
-  window.addEventListener('DOMContentLoaded', function () {
-    renderTriage();
-    renderAll();
-    if (isUnmodifiedDefaultState(state)) {
-      fetchSampleCsvAndApply(false, true);
-    }
-  });
-
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', function () {
-      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    $('btn-download-csv').addEventListener('click', function () {
+      var blob = new Blob([state.csvText], { type: 'text/csv;charset=utf-8;' });
+      var url = URL.createObjectURL(blob);
+      var a = document.createElement('a');
+      a.href = url;
+      a.download = 'line_diagnostic_stations.csv';
+      a.click();
+      URL.revokeObjectURL(url);
     });
   }
+
+  window.addEventListener('DOMContentLoaded', function () {
+    var savedTheme = 'light';
+    try { savedTheme = (window.localStorage && window.localStorage.getItem(THEME_KEY)) || 'light'; } catch (e) {}
+    applyTheme(savedTheme);
+    updateSavePill();
+    bindEvents();
+    document.addEventListener('change', function (e) {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) persistState();
+    });
+    switchTab(state.activeTab || 'triage');
+    safeRun('PrintReportCharts', function () { populatePrintReport(true); });
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    }
+  });
 })();
