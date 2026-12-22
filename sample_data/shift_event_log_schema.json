@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Shop-Floor Shift Log CSV Contract",
+  "description": "Universal station-level event log schema compatible with CNC, packaging, bottling, pharma, and discrete assembly lines.",
+  "type": "object",
+  "required": [
+    "timestamp",
+    "station_id",
+    "state",
+    "duration_sec",
+    "reason_code",
+    "ideal_cycle_time_sec",
+    "good_units",
+    "scrap_units",
+    "hourly_labor_cost",
+    "unit_margin",
+    "emergency_parts_cost"
+  ],
+  "properties": {
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "ISO-8601 event start timestamp."
+    },
+    "station_id": {
+      "type": "string",
+      "description": "Unique machine or workcenter identifier."
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "RUN",
+        "STOP",
+        "IDLE",
+        "CHANGEOVER"
+      ],
+      "description": "Operational state during the logged interval."
+    },
+    "duration_sec": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Event duration in seconds."
+    },
+    "reason_code": {
+      "type": "string",
+      "description": "Standardized stop, idle, changeover, or run code."
+    },
+    "ideal_cycle_time_sec": {
+      "type": "number",
+      "exclusiveMinimum": 0,
+      "description": "Design cycle time per unit in seconds."
+    },
+    "good_units": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Conforming units produced during the interval."
+    },
+    "scrap_units": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Defective or rejected units during the interval."
+    },
+    "hourly_labor_cost": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Fully loaded operator + technician cost per hour."
+    },
+    "unit_margin": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Contribution margin lost per unproduced or scrapped unit."
+    },
+    "emergency_parts_cost": {
+      "type": "number",
+      "minimum": 0,
+      "description": "Expedited spare-parts or emergency repair spend for the event."
+    }
+  }
+}

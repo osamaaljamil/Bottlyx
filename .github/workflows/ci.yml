@@ -1,0 +1,80 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  python-tests:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        python-version: ["3.10", "3.11", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python ${{ matrix.python-version }}
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r python/requirements.txt
+          pip install --no-build-isolation --no-deps -e .
+      - name: Run full pytest suite
+        run: pytest -v python
+      - name: Smoke-test OEE event-log CLI on 2026 CNC case & 4-station line
+        run: |
+          oee-engine analyze sample_data/cnc_bar_feeder_2026_case.csv --micro-stop-sec 300 --html-out /tmp/cnc_report.html
+          oee-engine analyze sample_data/sample_shift_event_log.csv
+
+  pwa-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install Playwright Chromium
+        run: |
+          python -m pip install --upgrade pip playwright
+          python -m playwright install --with-deps chromium
+      - name: Run tests.html in headless Chromium
+        run: |
+          python - <<'PY'
+          import functools, http.server, socketserver, sys, threading
+          from playwright.sync_api import sync_playwright
+
+          handler = functools.partial(http.server.SimpleHTTPRequestHandler, directory=".")
+          httpd = socketserver.TCPServer(("127.0.0.1", 0), handler)
+          port = httpd.server_address[1]
+          thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+          thread.start()
+
+          errors = []
+          try:
+              with sync_playwright() as p:
+                  browser = p.chromium.launch()
+                  page = browser.new_page()
+                  page.on("pageerror", lambda err: errors.append(f"pageerror: {err}"))
+                  page.on("console", lambda msg: errors.append(f"console.{msg.type}: {msg.text}") if msg.type == "error" else None)
+                  page.goto(f"http://127.0.0.1:{port}/tests.html", wait_until="networkidle")
+                  badge = page.locator("#test-summary-badge").text_content()
+                  count = page.locator("#test-summary-count").text_content()
+                  status = page.locator("#test-summary").get_attribute("data-status")
+                  print(f"tests.html: status={status} badge={badge} count={count}")
+                  browser.close()
+          finally:
+              httpd.shutdown()
+              httpd.server_close()
+
+          if errors:
+              print("\n".join(errors), file=sys.stderr)
+              sys.exit(1)
+          if status != "pass" or badge != "ALL PASS":
+              sys.exit(1)
+          PY

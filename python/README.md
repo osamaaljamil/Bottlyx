@@ -45,3 +45,9 @@ Or from inside `python/`:
 cd python
 pytest -v
 ```
+
+## Raw Event-Log OEE & Downtime Cost CLI (`oee_engine`)
+
+```bash
+PYTHONPATH=python python3 -m oee_engine analyze sample_data/sample_shift_event_log.csv
+```

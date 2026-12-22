@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "line-diagnostic-engine"
+version = "2.0.0"
+description = "Offline-first Industrial Operations PWA & Python OEE, micro-stop, unlogged-gap, and downtime cost diagnostic suite."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "pandas>=2.0",
+    "simpy>=4.0",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=7.4",
+]
+
+[project.scripts]
+oee-engine = "oee_engine.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["python"]
+include = ["oee_engine*"]
+
+[tool.pytest.ini_options]
+testpaths = ["python"]
+pythonpath = ["python"]

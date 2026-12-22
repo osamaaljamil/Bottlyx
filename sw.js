@@ -1,4 +1,4 @@
-const CACHE_NAME = 'line-diagnostic-v19';
+const CACHE_NAME = 'line-diagnostic-v23';
 const ASSETS = [
   './',
   './index.html',
@@ -8,14 +8,18 @@ const ASSETS = [
   './js/rules.js',
   './js/datasets.js',
   './js/ml_engine.js',
+  './js/problems_cases.js',
   './js/app.js',
   './vendor/chart.umd.min.js',
   './manifest.json',
   './icon.svg',
   './sample_data/automotive_5station_sample.csv',
+  './sample_data/cnc_bar_feeder_2026_case.csv',
   './sample_data/fmcg_line_sample.csv',
   './sample_data/pharma_line_sample.csv',
   './sample_data/rmg_line_sample.csv',
+  './sample_data/sample_shift_event_log.csv',
+  './sample_data/shift_event_log_schema.json',
   './sample_data/smt_line_sample.csv',
   './sample_data/steel_line_sample.csv'
 ];

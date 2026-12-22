@@ -225,6 +225,7 @@
   var STORAGE_KEY = 'line_diagnostic_state_v18';
   var THEME_KEY = 'line_diagnostic_theme_v11';
   var TAB_TITLES = {
+    problems: 'Problems — Recent Industrial Cases',
     triage: 'Triage & Diagnosis',
     oee: 'OEE Loss Tree',
     bottleneck: 'Bottleneck Finder',
@@ -576,6 +577,12 @@
       qBox.classList.add('hidden');
     } else {
       var sym = Rules.SYMPTOMS.find(function (s) { return s.id === state.selectedSymptom; });
+      if (!sym) {
+        state.selectedSymptom = null;
+        qBox.classList.add('hidden');
+        routeCard.classList.add('hidden');
+        return;
+      }
       qBox.classList.remove('hidden');
       $('triage-selected-title').textContent = sym.title;
       $('triage-method-path').textContent = '3 checks';
@@ -1669,6 +1676,113 @@
     try { fn(); } catch (err) { console.error('Render error in ' + name + ':', err); }
   }
 
+  function renderProblemsBoard() {
+    var grid = $('problems-cards-grid');
+    if (!grid || !window.LineDiagnosticProblems) return;
+    var cases = window.LineDiagnosticProblems.cases || [];
+
+    // Update active case banner inside Triage & Diagnosis
+    var banner = $('active-problem-banner');
+    if (banner) {
+      if (state.activeProblemId && state.activeProblemTitle) {
+        var activeCase = cases.find(function (item) { return item.id === state.activeProblemId; });
+        banner.classList.remove('hidden');
+        var modLinksHtml = (activeCase && activeCase.moduleLinks && activeCase.moduleLinks.length)
+          ? '<div class="flex flex-wrap items-center gap-1 mt-2">' +
+              '<span class="text-xs text-muted mr-1">Synced Modules:</span>' +
+              activeCase.moduleLinks.map(function (ml) {
+                return '<button type="button" class="btn btn-secondary btn-sm problem-banner-jump" data-jump-tab="' + escapeHtml(ml.tab) + '" style="padding:2px 8px;font-size:11px;">' + escapeHtml(ml.label) + '</button>';
+              }).join('') +
+            '</div>'
+          : '';
+        banner.innerHTML =
+          '<div class="flex flex-wrap items-center justify-between gap-2">' +
+            '<div><strong>Active Case in Diagnosis:</strong> ' + escapeHtml(state.activeProblemTitle) +
+            (activeCase ? ' &mdash; <span class="text-muted">' + escapeHtml(activeCase.method) + '</span>' : '') + '</div>' +
+            '<div class="flex items-center gap-2">' +
+              (activeCase ? '<button type="button" class="btn btn-primary btn-sm" id="btn-banner-goto-mod">Open ' + escapeHtml(activeCase.targetLabel) + ' &rarr;</button>' : '') +
+              '<button type="button" class="btn btn-secondary btn-sm" id="btn-banner-all-cases">All ' + cases.length + ' Problems</button>' +
+            '</div>' +
+          '</div>' + modLinksHtml;
+        var gotoBtn = $('btn-banner-goto-mod');
+        if (gotoBtn && activeCase) {
+          gotoBtn.onclick = function () { switchTab(activeCase.targetTab); };
+        }
+        var allBtn = $('btn-banner-all-cases');
+        if (allBtn) {
+          allBtn.onclick = function () { switchTab('problems'); };
+        }
+        banner.querySelectorAll('.problem-banner-jump').forEach(function (jb) {
+          jb.onclick = function () { switchTab(jb.dataset.jumpTab); };
+        });
+      } else {
+        banner.classList.add('hidden');
+      }
+    }
+
+    if (grid.dataset.rendered === '1') return;
+    grid.dataset.rendered = '1';
+    grid.innerHTML = cases.map(function (c) {
+      var chips = (c.metrics || []).map(function (m) {
+        return '<span class="problem-metric-chip">' + escapeHtml(m) + '</span>';
+      }).join('');
+      var wf = (c.workflowTabs || []).join(' &rarr; ');
+      return (
+        '<article class="problem-card">' +
+          '<div class="problem-card-head">' +
+            '<div class="flex items-start gap-2">' +
+              '<span class="problem-num-badge">' + escapeHtml(c.num) + '</span>' +
+              '<div>' +
+                '<div class="flex flex-wrap items-center gap-2">' +
+                  '<h3 class="problem-company">' + escapeHtml(c.company) + '</h3>' +
+                  (c.featuredBadge ? '<span class="status-pill" style="font-size:11px;padding:2px 8px;">' + escapeHtml(c.featuredBadge) + '</span>' : '') +
+                '</div>' +
+                '<div class="problem-meta">' + escapeHtml(c.period) + '</div>' +
+              '</div>' +
+            '</div>' +
+          '</div>' +
+          '<div>' +
+            '<div class="problem-block-label">What Happened (Scenario)</div>' +
+            '<p class="problem-scenario">' + escapeHtml(c.scenario) + '</p>' +
+          '</div>' +
+          '<div>' +
+            '<div class="problem-block-label">Method &amp; Tool Workflow</div>' +
+            '<span class="problem-method-pill">' + escapeHtml(c.method) + '</span>' +
+            (wf ? '<div class="problem-meta mt-1">Workflow: ' + wf + '</div>' : '') +
+          '</div>' +
+          '<div>' +
+            '<div class="problem-block-label">One-Line Change Brief</div>' +
+            '<p class="problem-brief">' + escapeHtml(c.brief) + '</p>' +
+          '</div>' +
+          '<div class="problem-metrics-row">' + chips + '</div>' +
+          '<div class="problem-card-foot">' +
+            '<button type="button" class="btn btn-secondary btn-sm problem-diag-btn" data-problem-id="' + escapeHtml(c.id) + '">Load into Diagnosis</button>' +
+            '<button type="button" class="btn btn-primary btn-sm problem-load-btn" data-problem-id="' + escapeHtml(c.id) + '">Open in ' + escapeHtml(c.targetLabel) + ' &rarr;</button>' +
+          '</div>' +
+        '</article>'
+      );
+    }).join('');
+
+    grid.addEventListener('click', function (e) {
+      var diagBtn = e.target.closest('.problem-diag-btn');
+      var modBtn = e.target.closest('.problem-load-btn');
+      var btn = diagBtn || modBtn;
+      if (!btn) return;
+      var pid = btn.dataset.problemId;
+      var found = cases.find(function (item) { return item.id === pid; });
+      if (!found) return;
+      if (typeof found.applyState === 'function') found.applyState(state);
+      persistState();
+      if (diagBtn) {
+        switchTab('triage');
+        showToast('Loaded ' + found.num + ' ' + found.company + ' into Triage & Diagnosis.');
+      } else {
+        switchTab(found.targetTab);
+        showToast('Loaded ' + found.num + ' ' + found.company + ' into ' + found.targetLabel + '.');
+      }
+    });
+  }
+
   function renderAll() {
     var oeeRes = Calc.computeOEE(state.oee);
     var bnRes = Calc.computeBottleneck({ availableTimeSec: state.bnAvailableSec, demand: state.shiftDemand, stations: state.bnStations });
@@ -1676,6 +1790,7 @@
     var tocRes = Calc.computeTOC(state.toc);
 
     safeRun('TopKpis', function () { renderTopKpis(oeeRes, bnRes, rpwRes, tocRes); });
+    safeRun('Problems', function () { renderProblemsBoard(); });
     safeRun('Triage', function () { renderTriage(oeeRes, bnRes, rpwRes, tocRes); });
     safeRun('OEE', function () { renderOEE(oeeRes); });
     safeRun('Bottleneck', function () { renderBottleneck(bnRes); });
@@ -1819,6 +1934,7 @@
       btn.addEventListener('click', function () { switchTab(btn.dataset.tab); });
     });
 
+    if ($('btn-open-problems')) { $('btn-open-problems').addEventListener('click', function () { switchTab('problems'); }); }
     $('btn-reset-sample').addEventListener('click', function () {
       var curTab = state.activeTab;
       state = createDefaultState();
@@ -1900,6 +2016,8 @@
         switchTab('finance-sc');
       } else if (e.key === 'm' || e.key === 'M') {
         switchTab('ml');
+      } else if (e.key === 'p' || e.key === 'P') {
+        switchTab('problems');
       }
     });
 

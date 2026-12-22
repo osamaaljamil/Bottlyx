@@ -1,5 +1,7 @@
 # Line Diagnostic — Offline Industrial Engineering PWA
 
+[![CI](https://github.com/osamaaljamil/LINE_DIAG/actions/workflows/ci.yml/badge.svg)](https://github.com/osamaaljamil/LINE_DIAG/actions/workflows/ci.yml)
+
 Installable, 100% offline-capable Progressive Web App (plain HTML/CSS/JS with locally vendored Chart.js and zero external frameworks, login, or backend) plus an accompanying Python Industrial Engineering & simulation suite (`python/`).
 
 **Status:** Functionally implemented and tested against textbook cases. Not yet validated on live factory data.
@@ -7,6 +9,9 @@ Installable, 100% offline-capable Progressive Web App (plain HTML/CSS/JS with lo
 ---
 
 ## What It Does
+
+### Recent High-Stakes Industrial Problems (`#1`–`#6`)
+Top-level **Problems** board featuring 6 documented 2024–2026 industrial cases (**Ficosota**, **French Auto-Parts CNC Lathe**, **Glen Dimplex 575T Moulder**, **Denim Garment Sewing Line**, **High-Volume Multi-Shift Scrap Control**, and **Boeing 737 MAX Renton & Spirit Wichita**) with scenario breakdown, implemented IE method, one-line fix brief, and one-click loading into live PWA modules.
 
 ### Core Production Line Diagnostics
 1. **Symptom Triage & Rule-Based Ranked Diagnosis (`js/rules.js`):** Five shop-floor entry points (*Output below target*, *Long lead time or high WIP*, *Frequent stops or breakdowns*, *Scrap or rework*, *Long changeovers*) routing to the right engineering module with prefilled parameters, plus ranked diagnostic findings with evidence, next action, anti-pattern, and estimated units/shift gain.
@@ -26,6 +31,21 @@ Installable, 100% offline-capable Progressive Web App (plain HTML/CSS/JS with lo
 13. **Operations Suite:** Johnson's Rule & SPT scheduling, GSD/TMU -> SAM, NIOSH lifting equation (`RWL` & `LI`), ISO 2859-1 AQL sampling, Gage R&R (`%GRR`, `ndc`), `2³` Factorial DOE, 8D problem solving, CapEx NPV/IRR DCF, MPV/MUV cost variances, Make-or-Buy break-even, ABC-XYZ inventory segmentation, Bullwhip & Square-Root risk pooling, and SLP rectilinear layout scoring.
 14. **6 Multi-Industry Factory Datasets (`js/datasets.js` + `sample_data/*.csv`):** One-click switching across Automotive, RMG Garment Sewing, Pharma Blister Pack, Electronics SMT PCB, Food & Beverage Bottling, and Heavy Steel & CNC Cell.
 15. **1-Page Print-to-PDF Report, Light/Dark Theme, CSV Import/Export & Limits:** Letter-portrait executive diagnostic summary (`1-Page PDF` / `Ctrl+P`) with embedded charts and explicit tool limits.
+
+### Raw Shift Event-Log Diagnostics CLI (`python/oee_engine`)
+Audits raw timestamped shop-floor event logs (`sample_data/shift_event_log_schema.json`) to detect **unlogged time gaps**, separate **micro-stops (`< 120s`)** from major breakdowns, compute **ISO 22400 OEE loss trees**, and calculate **true hourly downtime cost** (lost contribution margin + idle labor + emergency spare-parts premium):
+
+```bash
+pip install -r python/requirements.txt
+pip install --no-build-isolation --no-deps -e .
+oee-engine analyze sample_data/sample_shift_event_log.csv
+```
+
+Run the full automated Python test suite (66 tests):
+
+```bash
+pytest -v python
+```
 
 ### Companion Python Suite (`python/`)
 Includes standalone Industrial Engineering formula libraries, Weibull reliability analysis, SimPy serial line discrete-event simulation, SQLite production query demos, and `pytest` unit tests (see [python/README.md](./python/README.md)).
@@ -62,7 +82,7 @@ pytest python
 
 ## How to Install as a PWA
 1. Serve the folder locally (e.g., `http://127.0.0.1:8080/index.html`) or open the hosted HTTPS URL in Chrome or Microsoft Edge.
-2. Wait briefly for `sw.js` (`line-diagnostic-v19`) to cache local assets, icons, and datasets.
+2. Wait briefly for `sw.js` (`line-diagnostic-v23`) to cache local assets, icons, and datasets.
 3. Click the **Install** icon in the browser address bar (or **Menu → Apps / Install Line Diagnostic**).
 4. Run completely offline with zero external network calls.
 
@@ -70,7 +90,7 @@ pytest python
 
 ## How to Run `tests.html`
 1. With a local HTTP server running, open `http://127.0.0.1:8080/tests.html` (or click **Test Suite** in the app header).
-2. All `35` pure-JS validation cases execute automatically and display **PASS** or **FAIL** badges (and also run in the in-app **Validation Suite** tab).
+2. All `36` pure-JS validation cases execute automatically and display **PASS** or **FAIL** badges (and also run in the in-app **Validation Suite** tab).
 
 ---
 
@@ -81,4 +101,4 @@ pytest python
 - **TOC Product Mix:** `2,400` min/wk fractional benchmark (`B=150, C=100, A=50`, `$13,750` vs `$13,000` margin trap) and Skill 21 benchmark (`+$1,800` vs `-$1,800`).
 - **Kanban & Little's Law:** `480/8h`, `L=4h`, `C=30`, `a=15%` → `10` cards; `TH=60/h`, `WIP=600` → `10`h, `WIP=240` → `4`h.
 - **SMED Changeover:** `75`m total (10 tasks), first 4 External (`40.0%`), `Clamp 6->1` & `Trial 5->0`, `4/day × 250 days` → `19`m after conversion, `9`m after improvements, `66`m saved (`88.0%`), `1,100 h/yr`, `EPQ` lot-size cut `65.4%`.
-- **Enterprise & Operations Benchmarks:** VSM 5-stage (`288,170s -> 158,570s`, `$630,000` cash freed), FMEA/SPC (`Cp=1.47, Cpk=1.40`), Holt forecast (`MAPE 1.97%`) & safety stock (`344u`), Damage Stress Test (`$5,191.67/shift` base), Bullwhip/Pooling, SAM/TMU, Gage R&R, `2³` DOE, CapEx DCF (`IRR 15.24%`), SLP layout, Johnson's Rule, ISO 2859-1 AQL, MPV/MUV & Make-or-Buy, NIOSH Lifting, `6` Factory Datasets, Offline ML Diagnostics, Symptom Triage routing, and CSV error handling (`35` total tests).
+- **Enterprise & Operations Benchmarks:** VSM 5-stage (`288,170s -> 158,570s`, `$630,000` cash freed), FMEA/SPC (`Cp=1.47, Cpk=1.40`), Holt forecast (`MAPE 1.97%`) & safety stock (`344u`), Damage Stress Test (`$5,191.67/shift` base), Bullwhip/Pooling, SAM/TMU, Gage R&R, `2³` DOE, CapEx DCF (`IRR 15.24%`), SLP layout, Johnson's Rule, ISO 2859-1 AQL, MPV/MUV & Make-or-Buy, NIOSH Lifting, `6` Factory Datasets, Offline ML Diagnostics, Symptom Triage routing, CSV error handling, and Industrial Problems Board `#1–#6` integrity (`36` total tests).

@@ -32,6 +32,9 @@
       </div>
 
       <nav class="sidebar-nav">
+        <div class="nav-group-label">Problems</div>
+        <button type="button" data-tab="problems" class="tab-btn"><span>Recent Problems (6)</span><span class="tab-kbd">P</span></button>
+
         <div class="nav-group-label">Diagnose</div>
         <button type="button" data-tab="triage" class="tab-btn active"><span>Triage &amp; Diagnosis</span><span class="tab-kbd">1</span></button>
         <button type="button" data-tab="oee" class="tab-btn"><span>OEE Loss Tree</span><span class="tab-kbd">2</span></button>
@@ -81,6 +84,7 @@
             <span id="save-status-pill" class="save-pill">Sample Data</span>
           </div>
           <div class="flex flex-wrap items-center gap-2">
+            <button id="btn-open-problems" type="button" class="btn btn-secondary btn-sm">Problems (6)</button>
             <select id="global-preset-select" class="input-sm" aria-label="Switch full factory scenario">
               <option value="">Switch Factory Dataset…</option>
               <option value="automotive">Automotive Parts (5 Stn)</option>
@@ -128,7 +132,22 @@
     </section>
 
     <!-- TAB 1: SYMPTOM TRIAGE & DIAGNOSIS -->
+        <!-- Recent High-Stakes Industrial Problems (#1 - #6) -->
+    <section id="tab-problems" class="tab-panel hidden space-y-4">
+      <div class="card">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+          <div>
+            <h2 class="section-title">Problems — Verified High-Stakes Industrial Cases</h2>
+            <p class="section-desc">Real-world 2024–2026 manufacturing problems solved with this platform. Click any case to load its exact baseline parameters directly into the target engineering module.</p>
+          </div>
+          <span class="status-pill">6 Solved Cases</span>
+        </div>
+        <div id="problems-cards-grid" class="problems-grid"></div>
+      </div>
+    </section>
+
     <section id="tab-triage" class="tab-panel space-y-5">
+      <div id="active-problem-banner" class="card-compact hidden" style="border-left: 4px solid var(--emerald-600);"></div>
       <!-- Plain-English Line Health Hero Visual -->
       <div class="hero-dashboard">
         <div class="hero-headline-bar">
@@ -1553,6 +1572,7 @@
   <script src="./js/rules.js"></script>
   <script src="./js/datasets.js"></script>
   <script src="./js/ml_engine.js"></script>
+  <script src="./js/problems_cases.js"></script>
   <script src="./js/app.js"></script>
 </body>
 </html>

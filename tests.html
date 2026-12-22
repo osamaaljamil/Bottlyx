@@ -52,6 +52,7 @@
   <script src="./js/rules.js"></script>
   <script src="./js/datasets.js"></script>
   <script src="./js/ml_engine.js"></script>
+  <script src="./js/problems_cases.js"></script>
   <script>
     (function () {
       'use strict';
@@ -999,6 +1000,42 @@
             expected: 'Top Risk=S3 5-Axis Milling (>=70), SPC Alerts>=1, OLS R²>0.85, Pattern Match>=75%',
             actual: `Top=${ml.stationRisks[0].station} (${ml.stationRisks[0].riskScore}), Alerts=${ml.spcAlerts.length}, R²=${ml.demandRegression.r2.toFixed(2)}, Match=${ml.primaryPattern.name} (${ml.primaryPattern.confidencePct}%)`,
             trace: `Driver: ${ml.stationRisks[0].topDriver.name} (${ml.stationRisks[0].topDriver.pct}%)`
+          });
+        })();
+
+        // 36. Industrial Problems Board Integrity (Cases #1-#6 & valid triage symptom IDs)
+        (function () {
+          const casesList = (window.LineDiagnosticProblems && window.LineDiagnosticProblems.cases) || [];
+          const validSymptoms = new Set(Rules.SYMPTOMS.map(function (s) { return s.id; }));
+          const issues = [];
+          casesList.forEach(function (c) {
+            const st = {};
+            if (typeof c.applyState === 'function') c.applyState(st);
+            if (!st.selectedSymptom || !validSymptoms.has(st.selectedSymptom)) {
+              issues.push(`${c.id}: invalid selectedSymptom="${st.selectedSymptom}"`);
+            }
+            const oee = Calc.computeOEE(st.oee || {});
+            const bn = Calc.computeBottleneck({
+              availableTimeSec: st.bnAvailableSec,
+              demand: st.shiftDemand,
+              stations: st.bnStations || []
+            });
+            if (!Number.isFinite(oee.OEE) || oee.OEE <= 0 || oee.OEE > 1) {
+              issues.push(`${c.id}: bad OEE=${oee.OEE}`);
+            }
+            if (!bn.valid || !bn.bottleneck) {
+              issues.push(`${c.id}: invalid bottleneck state`);
+            }
+          });
+          cases.push({
+            id: 'industrial-problems-cases',
+            title: 'Industrial Problems Board (#1-#6: Symptom IDs, OEE & Bottleneck Integrity)',
+            pass: casesList.length === 6 && issues.length === 0,
+            expected: '6 cases with valid Rules.SYMPTOMS IDs, finite OEE (0-1], and valid bottleneck stations',
+            actual: issues.length === 0
+              ? `${casesList.length} / 6 cases valid (all symptom IDs, OEE & bottleneck checks pass)`
+              : `Issues: ${issues.join('; ')}`,
+            trace: `Checked: ${casesList.map(function (c) { return c.num + ' ' + c.id; }).join(', ')}`
           });
         })();
 
