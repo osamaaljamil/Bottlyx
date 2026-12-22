@@ -1,6 +1,6 @@
 # Line Diagnostic — Offline Industrial Engineering PWA
 
-[![CI](https://github.com/osamaaljamil/LINE_DIAG/actions/workflows/ci.yml/badge.svg)](https://github.com/osamaaljamil/LINE_DIAG/actions/workflows/ci.yml)
+[![CI](https://github.com/osamaaljamil/Bottlyx/actions/workflows/ci.yml/badge.svg)](https://github.com/osamaaljamil/Bottlyx/actions/workflows/ci.yml)
 
 Installable, 100% offline-capable Progressive Web App (plain HTML/CSS/JS with locally vendored Chart.js and zero external frameworks, login, or backend) plus an accompanying Python Industrial Engineering & simulation suite (`python/`).
 
